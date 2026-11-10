@@ -76,7 +76,6 @@ public:
     bool charge_sched (Association *assoc, const std::string &queue);
     bool release_sched_jobs ();
     bool release_sched_resources ();
-    bool move_sched (Association *assoc, const std::string &queue);
     bool sched_jobs_charged () const { return sched_charge.jobs; }
     bool sched_resources_charged () const { return sched_charge.resources; }
 
@@ -101,6 +100,10 @@ public:
     void remove_dep (const std::string &dep);
 
 private:
+    // move only SCHED usage; callers use move_usage () so that active usage
+    // always moves with it
+    bool move_sched (Association *assoc, const std::string &queue);
+
     SchedCharge sched_charge;
     // owned by the aux Job; copies must not be charged or released
     Association *m_active_assoc = nullptr;

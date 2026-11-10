@@ -1147,6 +1147,7 @@ static int priority_cb (flux_plugin_t *p,
     const char *project = NULL;
     int64_t priority;
     Association *b;
+    bool late_assoc = false;
     json_t *jobspec;
     long int id;
 
@@ -1219,33 +1220,17 @@ static int priority_cb (flux_plugin_t *p,
                 return -1;
             }
 
-            // new_cb () charges both newly submitted and replayed jobs to
-            // the placeholder; move the active charge to the real association
-            if (b != nullptr && b->is_dne ())
-                b->cur_active_jobs--;
-
-            // the bank this job was submitted under was unknown when the job
-            // was first accepted, so the active jobs count for the association
-            // must be incremented
-            assoc->cur_active_jobs++;
-
             // update this job with the now-found association's information
             if (flux_jobtap_job_aux_set (p,
                                          FLUX_JOBTAP_CURRENT_JOB,
                                          "mf_priority:bank_info",
                                          assoc,
-                                         NULL) < 0)
+                                         NULL) < 0) {
                 flux_log_error (h, "flux_jobtap_job_aux_set");
-
-            Job *j = static_cast<Job *> (flux_jobtap_job_aux_get (
-                                                p,
-                                                FLUX_JOBTAP_CURRENT_JOB,
-                                                "mf_priority:job_info"));
-            // move_sched () cannot fail; it returns true only if SCHED usage
-            // was freed. That result is not needed here: this path runs
-            // under reprior_cb (), which checks held jobs afterwards anyway
-            if (j != nullptr)
-                j->move_sched (assoc, queue ? queue : "");
+                return -1;
+            }
+            b = assoc;
+            late_assoc = true;
 
             if (bank == NULL) {
                 // this job did not specify a bank and was submitted before
@@ -1279,6 +1264,27 @@ static int priority_cb (flux_plugin_t *p,
     Job *j = ensure_job_info (p, id, jobspec, queue, topic);
     if (!j)
         return -1;
+
+    // record late association charges only after the Job object is attached
+    // since an existing Job object may already carry an active charge under a
+    // provisional association. Otherwise, leave the Job's charges alone: the
+    // Job, not bank_info, records which association owns them. move_usage ()
+    // returns whether SCHED usage was freed; that result is not needed here: a
+    // late association is found under reprior_cb (), which checks held jobs
+    // afterwards anyway
+    if (late_assoc) {
+        j->move_usage (b, j->queue);
+        j->charge_active (b);
+    } else if (j->active_assoc () != b) {
+        // bank_info and the Job disagree on who owns this job's charge; log
+        // it rather than silently making one match the other
+        flux_log (h,
+                  LOG_ERR,
+                  "%s: job %ju: bank_info does not match the association "
+                  "holding the job's active charge",
+                  topic,
+                  (uintmax_t) id);
+    }
 
     priority = priority_calculation (p, j, urgency);
 
@@ -1590,16 +1596,16 @@ static int new_cb (flux_plugin_t *p,
                                  FLUX_JOBTAP_CURRENT_JOB,
                                  "mf_priority:bank_info",
                                  b,
-                                 NULL) < 0)
+                                 NULL) < 0) {
         flux_log_error (h, "flux_jobtap_job_aux_set");
-
-    // increment the association's active jobs count
-    b->cur_active_jobs++;
+        return -1;
+    }
 
     Job *j = ensure_job_info (p, id, jobspec, queue, topic);
     if (!j)
         return -1;
 
+    j->charge_active (b);
     // a job replayed in RUN or CLEANUP is charged to the DNE placeholder
     // when the plugin has no flux-accounting data yet, and it stays there
     // until it finishes: priority_cb () never runs for it, so its charges
@@ -1962,7 +1968,7 @@ static int job_updated (flux_plugin_t *p,
     Association *a;
     Association *a_new = NULL;
     bool held_job_moved;
-    bool sched_usage_freed;
+    bool usage_freed;
     Job *j;
 
     flux_t *h = flux_jobtap_get_flux (p);
@@ -2024,12 +2030,8 @@ static int job_updated (flux_plugin_t *p,
             return -1;
         }
 
-        // update the active jobs count of the old bank
-        a->cur_active_jobs--;
-        // update the active jobs count of the updated bank
-        a_new->cur_active_jobs++;
-
-        // re-pack the updated Association object to the job
+        // re-pack the updated Association object to the job; on failure,
+        // keep going so the Job's usage still follows the committed update
         if (flux_jobtap_job_aux_set (p,
                                      FLUX_JOBTAP_CURRENT_JOB,
                                      "mf_priority:bank_info",
@@ -2047,9 +2049,9 @@ static int job_updated (flux_plugin_t *p,
     // update_queue_cb () and by job.validate on the merged jobspec, so the
     // Job object must always follow the committed update; returning early
     // would leave j->queue (and sched usage) out of sync with the jobspec
-    sched_usage_freed = j->move_sched (a_new, new_queue);
+    usage_freed = j->move_usage (a_new, new_queue);
     held_job_moved = move_held_job (a, a_new, j->id, new_queue);
-    if (sched_usage_freed || held_job_moved) {
+    if (usage_freed || held_job_moved) {
         if (check_and_release_all_held_jobs (p) < 0) {
             flux_log_error (h,
                             "%s: error checking and releasing held jobs",
@@ -2235,7 +2237,7 @@ static int inactive_cb (flux_plugin_t *p,
     // if a queue cannot be found, just set it to ""
     queue_str = queue ? queue : "";
 
-    b->cur_active_jobs--;
+    j->release_active ();
     if (!flux_jobtap_job_event_posted (p, FLUX_JOBTAP_CURRENT_JOB, "alloc")) {
         // check to see if this job exists in the Association object's list of
         // held jobs, and if so, remove it
