@@ -30,6 +30,7 @@ extern "C" {
 #include <cstdint>
 #include <new>
 #include <utility>
+#include <stdexcept>
 
 // custom Association class file
 #include "accounting.hpp"
@@ -1121,6 +1122,7 @@ static int priority_cb (flux_plugin_t *p,
                         void *data)
 {
     int urgency, userid;
+    int saved_errno;
     char *bank = NULL;
     char *queue = NULL;
     const char *project = NULL;
@@ -1199,44 +1201,8 @@ static int priority_cb (flux_plugin_t *p,
                 return -1;
             }
 
-            // update this job with the now-found association's information
-            if (flux_jobtap_job_aux_set (p,
-                                         FLUX_JOBTAP_CURRENT_JOB,
-                                         "mf_priority:bank_info",
-                                         assoc,
-                                         NULL) < 0) {
-                flux_log_error (h, "flux_jobtap_job_aux_set");
-                return -1;
-            }
             b = assoc;
             late_assoc = true;
-
-            if (bank == NULL) {
-                // this job did not specify a bank and was submitted before
-                // the plugin had flux-accounting data, so it has no bank in
-                // its jobspec yet; update it with the association's default
-                if (update_jobspec_bank (p, userid) < 0) {
-                    flux_jobtap_raise_exception (p, FLUX_JOBTAP_CURRENT_JOB,
-                                                 "mf_priority", 0,
-                                                 "job.state.priority: failed "
-                                                 "to update jobspec with "
-                                                 "bank name");
-                    return -1;
-                }
-            }
-
-            if (project == NULL) {
-                // we also need to update the jobspec with the default project
-                // used to submit this job under
-                if (update_jobspec_project (p, userid, bank) < 0) {
-                    flux_jobtap_raise_exception (p, FLUX_JOBTAP_CURRENT_JOB,
-                                                "mf_priority", 0,
-                                                "job.state.priority: failed "
-                                                "to update jobspec with "
-                                                "project name");
-                    return -1;
-                }
-            }
         }
     }
 
@@ -1244,16 +1210,38 @@ static int priority_cb (flux_plugin_t *p,
     if (!j)
         return -1;
 
-    // record late association charges only after the Job object is attached
-    // since an existing Job object may already carry an active charge under a
-    // provisional association. Otherwise, leave the Job's charges alone: the
-    // Job, not bank_info, records which association owns them. move_usage ()
-    // returns whether SCHED usage was freed; that result is not needed here: a
-    // late association is found under reprior_cb (), which checks held jobs
-    // afterwards anyway
     if (late_assoc) {
-        j->move_usage (b, j->queue);
+        // Prepare before replacing bank_info. If the replacement fails,
+        // discard the move so cleanup can release the recorded charges.
+        Job::move_t move (*j);
+        if (move.prepare (b, j->queue) < 0
+            || flux_jobtap_job_aux_set (p,
+                                       FLUX_JOBTAP_CURRENT_JOB,
+                                       "mf_priority:bank_info",
+                                       b,
+                                       NULL) < 0) {
+            saved_errno = errno;
+            goto error;
+        }
+        // reprior_cb () checks held jobs after reprioritization.
+        move.commit ();
         j->charge_active (b);
+
+        // fill in defaults for jobs submitted before accounting data arrived
+        if (bank == NULL && update_jobspec_bank (p, userid) < 0) {
+            flux_jobtap_raise_exception (p, FLUX_JOBTAP_CURRENT_JOB,
+                                         "mf_priority", 0,
+                                         "job.state.priority: failed to "
+                                         "update jobspec with bank name");
+            return -1;
+        }
+        if (project == NULL && update_jobspec_project (p, userid, bank) < 0) {
+            flux_jobtap_raise_exception (p, FLUX_JOBTAP_CURRENT_JOB,
+                                         "mf_priority", 0,
+                                         "job.state.priority: failed to "
+                                         "update jobspec with project name");
+            return -1;
+        }
     } else if (j->active_assoc () != b) {
         // bank_info and the Job disagree on who owns this job's charge; log
         // it rather than silently making one match the other
@@ -1280,6 +1268,19 @@ static int priority_cb (flux_plugin_t *p,
     }
 
     return 0;
+
+error:
+    // Discard the prepared move before raising an exception, which can
+    // synchronously run cleanup callbacks.
+    flux_jobtap_raise_exception (p,
+                                 FLUX_JOBTAP_CURRENT_JOB,
+                                 "mf_priority",
+                                 0,
+                                 "%s: failed to move job accounting: %s",
+                                 topic,
+                                 strerror (saved_errno));
+    errno = saved_errno;
+    return -1;
 }
 
 
@@ -1943,6 +1944,7 @@ static int job_updated (flux_plugin_t *p,
                         void *data)
 {
     int userid;
+    int saved_errno;
     char *bank = NULL;
     char *queue = NULL;
     char *updated_queue = NULL;
@@ -1992,52 +1994,72 @@ static int job_updated (flux_plugin_t *p,
         return -1;
     }
 
-    a_new = a;
-    if (updated_bank != NULL && a->bank_name != std::string (updated_bank)) {
-        // the bank for the user has been updated, so we need to update
-        // the Association object for this job
+    // job.update runs after jobspec-update has committed. A failure cannot
+    // reject that update: if the move cannot be prepared or the updated
+    // bank_info cannot be attached, discard the move and fail the job,
+    // retaining its recorded owners so inactive cleanup can release the
+    // original charges.
+    try {
+        a_new = a;
+        if (updated_bank != NULL && a->bank_name != updated_bank) {
+            a_new = get_association (userid,
+                                     updated_bank,
+                                     users,
+                                     users_def_bank);
+            if (a_new == nullptr) {
+                flux_jobtap_raise_exception (p, FLUX_JOBTAP_CURRENT_JOB,
+                                             "mf_priority", 0,
+                                             "job.update: cannot find user/bank "
+                                             "or user/default bank entry for "
+                                             "uid: %i", userid);
+                return -1;
+            }
+        }
+        std::string new_queue = updated_queue ? updated_queue
+                                              : (queue ? queue : j->queue);
 
-        // get attributes of new bank
-        a_new = get_association (userid,
-                                 updated_bank,
-                                 users,
-                                 users_def_bank);
-        if (a_new == nullptr) {
-            flux_jobtap_raise_exception (p, FLUX_JOBTAP_CURRENT_JOB,
-                                         "mf_priority", 0,
-                                         "job.update: cannot find user/bank "
-                                         "or user/default bank entry for "
-                                         "uid: %i", userid);
-
-            return -1;
+        // No queue validation happens here: job.update is called *after* the
+        // jobspec-update event has been committed, and its return value is
+        // ignored by the job-manager. The queue was already validated by
+        // update_queue_cb () and by job.validate on the merged jobspec, so
+        // the Job object must always follow the committed update.
+        //
+        // A held job that changes association or queue must be checked
+        // against its new limits, so capture that before the move. The move
+        // carries the job to the updated association's list of held jobs.
+        held_job_moved = j->is_held ()
+                         && (j->held_assoc () != a_new || j->queue != new_queue);
+        Job::move_t move (*j);
+        if (move.prepare (a_new, new_queue) < 0) {
+            saved_errno = errno;
+            goto error;
         }
 
-        // re-pack the updated Association object to the job; on failure,
-        // keep going so the Job's usage still follows the committed update
-        if (flux_jobtap_job_aux_set (p,
-                                     FLUX_JOBTAP_CURRENT_JOB,
-                                     "mf_priority:bank_info",
-                                     a_new,
-                                     NULL) < 0)
-            flux_log_error (h, "flux_jobtap_job_aux_set");
+        // re-pack the updated Association object to the job before
+        // committing the move, so the Job's charges never belong to a
+        // different association than its bank_info. aux_set () drops the old
+        // item before allocating the new one, so a failure can leave the job
+        // with no bank_info at all; fail the job like a failed preparation.
+        // Replacing this non-owning aux pointer invokes no destructor or job
+        // callback, and the commit below is allocation-free.
+        if (a_new != a
+            && flux_jobtap_job_aux_set (p,
+                                       FLUX_JOBTAP_CURRENT_JOB,
+                                       "mf_priority:bank_info",
+                                       a_new,
+                                       NULL) < 0) {
+            saved_errno = errno;
+            goto error;
+        }
+        usage_freed = move.commit ();
+    } catch (const std::bad_alloc &) {
+        saved_errno = ENOMEM;
+        goto error;
+    } catch (const std::length_error &) {
+        saved_errno = EOVERFLOW;
+        goto error;
     }
 
-    std::string new_queue = updated_queue ? updated_queue
-                                          : (queue ? queue : j->queue);
-
-    // No queue validation happens here: job.update is called *after* the
-    // jobspec-update event has been committed, and its return value is
-    // ignored by the job-manager. The queue was already validated by
-    // update_queue_cb () and by job.validate on the merged jobspec, so the
-    // Job object must always follow the committed update; returning early
-    // would leave j->queue (and sched usage) out of sync with the jobspec
-    std::string old_queue = j->queue;
-    usage_freed = j->move_usage (a_new, new_queue);
-    // if the job is still held by flux-accounting dependencies, move it to the
-    // updated association's list of held jobs so future release checks
-    // evaluate it against its current association and queue
-    bool assoc_moved = j->move_hold (a_new);
-    held_job_moved = assoc_moved || (j->is_held () && old_queue != new_queue);
     if (usage_freed || held_job_moved) {
         if (check_and_release_all_held_jobs (p) < 0) {
             flux_log_error (h,
@@ -2045,8 +2067,20 @@ static int job_updated (flux_plugin_t *p,
                             topic);
         }
     }
-
     return 0;
+
+error:
+    // Prepared moves have already been destroyed before raising an exception,
+    // which can synchronously invoke callbacks. Do not access j afterwards.
+    flux_jobtap_raise_exception (p,
+                                 FLUX_JOBTAP_CURRENT_JOB,
+                                 "mf_priority",
+                                 0,
+                                 "%s: failed to move job accounting: %s",
+                                 topic,
+                                 strerror (saved_errno));
+    errno = saved_errno;
+    return -1;
 }
 
 
@@ -2206,19 +2240,6 @@ static int inactive_cb (flux_plugin_t *p,
         return -1;
     }
 
-    b = static_cast<Association *> (flux_jobtap_job_aux_get (
-                                                    p,
-                                                    FLUX_JOBTAP_CURRENT_JOB,
-                                                    "mf_priority:bank_info"));
-
-    if (b == NULL) {
-        flux_jobtap_raise_exception (p, FLUX_JOBTAP_CURRENT_JOB, "mf_priority",
-                                     0, "job.state.inactive: bank info is " \
-                                     "missing");
-
-        return -1;
-    }
-
     j = static_cast<Job *> (
             flux_jobtap_job_aux_get (p,
                                      FLUX_JOBTAP_CURRENT_JOB,
@@ -2234,6 +2255,9 @@ static int inactive_cb (flux_plugin_t *p,
     // if a queue cannot be found, just set it to ""
     queue_str = queue ? queue : "";
 
+    // the Job, not bank_info, records the owners of its active, SCHED, and
+    // held charges, so release them even if a failed job.update left the job
+    // without bank_info
     j->release_active ();
     if (!flux_jobtap_job_event_posted (p, FLUX_JOBTAP_CURRENT_JOB, "alloc")) {
         // if this job is in an association's list of held jobs, remove it
@@ -2250,6 +2274,19 @@ static int inactive_cb (flux_plugin_t *p,
             }
         }
         return 0;
+    }
+
+    b = static_cast<Association *> (flux_jobtap_job_aux_get (
+                                                    p,
+                                                    FLUX_JOBTAP_CURRENT_JOB,
+                                                    "mf_priority:bank_info"));
+
+    if (b == NULL) {
+        flux_jobtap_raise_exception (p, FLUX_JOBTAP_CURRENT_JOB, "mf_priority",
+                                     0, "job.state.inactive: bank info is " \
+                                     "missing");
+
+        return -1;
     }
 
     // this job was running, so decrement the current running jobs count

@@ -81,7 +81,7 @@ static void test_active_moves ()
     one.charge_active (&first);
     two.charge_active (&first);
     ok (first.cur_active_jobs == 2, "multiple jobs contribute to active usage");
-    ok (!one.move_usage (&second, "debug"),
+    ok (one.move_usage (&second, "debug") == 0,
         "moving only active usage does not report freed usage");
     ok (one.active_charged () && two.active_charged (),
         "moving one job preserves both jobs' active charges");
@@ -89,11 +89,11 @@ static void test_active_moves ()
         "only the selected job moves");
     ok (one.active_assoc () == &second && two.active_assoc () == &first,
         "moved job records its new active owner");
-    ok (!one.move_usage (&second, "batch"),
+    ok (one.move_usage (&second, "batch") == 0,
         "queue-only move does not move active usage");
     ok (first.cur_active_jobs == 1 && second.cur_active_jobs == 1,
         "queue-only move preserves active counts");
-    ok (!one.move_usage (&second, "batch"), "repeated move is a no-op");
+    ok (one.move_usage (&second, "batch") == 0, "repeated move is a no-op");
     one.release_active ();
     two.release_active ();
     ok (empty_usage (first) && empty_usage (second),
@@ -113,7 +113,7 @@ static void test_bank_move ()
     job.charge_active (&first);
     job.charge_sched (&first, "batch");
 
-    ok (job.move_usage (&second, "batch"),
+    ok (job.move_usage (&second, "batch") == 1,
         "usage moves between banks without a queue change");
     ok (empty_usage (first), "bank move releases usage from bank A");
     ok (second.cur_active_jobs == 1 && second.cur_sched_jobs == 1,
@@ -147,7 +147,7 @@ static void test_combined_usage_moves ()
     job.charge_sched (&first, "batch");
     job.resources["node"] = 20;
     job.resources["core"] = 80;
-    ok (job.move_usage (&second, "debug"),
+    ok (job.move_usage (&second, "debug") == 1,
         "active and SCHED usage move together");
     ok (empty_usage (first), "move releases all usage from old association");
     ok (second.cur_active_jobs == 1 && second.cur_sched_jobs == 1
@@ -156,7 +156,7 @@ static void test_combined_usage_moves ()
         "move preserves the charged SCHED resource snapshot");
 
     job.release_sched_jobs ();
-    ok (job.move_usage (&first, "batch"),
+    ok (job.move_usage (&first, "batch") == 1,
         "partially released SCHED usage moves with active usage");
     ok (empty_usage (second), "partial move clears previous owner and queue");
     ok (first.cur_active_jobs == 1 && first.cur_sched_jobs == 0
@@ -180,7 +180,7 @@ static void test_move_without_usage ()
     init_job (job);
     job.charge_active (&first);
     job.release_active ();
-    ok (!job.move_usage (&second, "debug"),
+    ok (job.move_usage (&second, "debug") == 0,
         "moving an uncharged job does not invent usage");
     ok (!job.active_charged (),
         "uncharged move does not create an active charge");

@@ -185,9 +185,14 @@ int Job::move_t::prepare (Association *assoc, const std::string &queue)
     m_queue_changed = m_job.queue != queue;
     m_sched_move = (charge.jobs || charge.resources)
                   && (charge.assoc != assoc || charge.queue != queue);
+    m_hold_move = m_job.m_held_assoc && m_job.m_held_assoc != assoc;
     try {
         if (m_queue_changed)
             m_queue = queue;
+        // reserving capacity is not a logical change; it lets commit ()
+        // insert the job into the destination's held jobs without allocating
+        if (m_hold_move)
+            assoc->held_jobs.reserve (assoc->held_jobs.size () + 1);
         if (m_sched_move) {
             m_sched_queue = queue;
             auto old = charge.assoc->queue_usage.find (charge.queue);
@@ -250,23 +255,21 @@ bool Job::move_t::commit () noexcept
     }
     if (m_queue_changed)
         m_job.queue.swap (m_queue);
+    if (m_hold_move)
+        m_job.move_hold (m_assoc);
     m_inserted = false;
     m_ready = false;
     return usage_freed;
 }
 
 
-bool Job::move_usage (Association *assoc, const std::string &queue)
+int Job::move_usage (Association *assoc, const std::string &queue)
 {
-    // only SCHED usage can free room for a held job
-    bool usage_freed = move_sched (assoc, queue);
+    move_t move (*this);
 
-    if (m_active_assoc && m_active_assoc != assoc) {
-        release_active ();
-        charge_active (assoc);
-    }
-
-    return usage_freed;
+    if (move.prepare (assoc, queue) < 0)
+        return -1;
+    return move.commit () ? 1 : 0;
 }
 
 

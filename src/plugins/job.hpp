@@ -92,13 +92,15 @@ public:
     bool active_charged () const { return m_active_assoc != nullptr; }
     // return the association holding this job's active charge, or nullptr
     const Association *active_assoc () const { return m_active_assoc; }
-    // move this job's active and SCHED usage to assoc and set its queue;
-    // return true if SCHED usage was freed
-    bool move_usage (Association *assoc, const std::string &queue);
+    // move this job's active and SCHED usage, and its held-job membership,
+    // to assoc and set its queue; return -1 on failure, 0 on success, or 1
+    // if SCHED usage was freed
+    int move_usage (Association *assoc, const std::string &queue);
 
-    // Prepare a transfer before changing external association ownership.
-    // The Job and associations must remain unchanged until commit/destruction;
-    // in particular, do not invoke callbacks while a move is prepared.
+    // Prepare a transfer of usage and held-job membership before changing
+    // external association ownership. The Job and associations must remain
+    // unchanged until commit/destruction; in particular, do not invoke
+    // callbacks while a move is prepared.
     class move_t {
     public:
         explicit move_t (Job &job) : m_job (job) {}
@@ -121,6 +123,7 @@ public:
         std::string m_sched_queue;
         bool m_queue_changed = false;
         bool m_sched_move = false;
+        bool m_hold_move = false;
         bool m_inserted = false;
         bool m_ready = false;
     };
