@@ -8,6 +8,9 @@
  * SPDX-License-Identifier: LGPL-3.0
 \************************************************************/
 
+#include <cerrno>
+#include <new>
+
 #include "accounting.hpp"
 
 int Job::count_resources (json_t *jobspec)
@@ -158,6 +161,98 @@ bool Job::release_active ()
     m_active_assoc->cur_active_jobs--;
     m_active_assoc = nullptr;
     return true;
+}
+
+
+Job::move_t::~move_t ()
+{
+    // Preparation may create a query-visible entry, but no charge owns it
+    // until commit. Discard it if the external association update fails.
+    if (m_inserted)
+        m_assoc->queue_usage.erase (m_sched_queue);
+}
+
+
+int Job::move_t::prepare (Association *assoc, const std::string &queue)
+{
+    if (!assoc || m_ready) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    const SchedCharge &charge = m_job.sched_charge;
+    m_assoc = assoc;
+    m_queue_changed = m_job.queue != queue;
+    m_sched_move = (charge.jobs || charge.resources)
+                  && (charge.assoc != assoc || charge.queue != queue);
+    try {
+        if (m_queue_changed)
+            m_queue = queue;
+        if (m_sched_move) {
+            m_sched_queue = queue;
+            auto old = charge.assoc->queue_usage.find (charge.queue);
+            if (old == charge.assoc->queue_usage.end ()) {
+                errno = EINVAL;
+                return -1;
+            }
+            m_old_usage = &old->second;
+            auto dest = assoc->queue_usage.find (queue);
+            if (dest == assoc->queue_usage.end ()) {
+                // The last allocating operation: no subsequent failure can
+                // leave this entry behind without the destructor owning it.
+                dest = assoc->queue_usage.emplace (queue, QueueUsage ()).first;
+                m_inserted = true;
+            }
+            // References survive an unordered_map rehash, including when
+            // the old and destination queues belong to the same association.
+            m_new_usage = &dest->second;
+        }
+    } catch (const std::bad_alloc &) {
+        errno = ENOMEM;
+        return -1;
+    } catch (...) {
+        errno = EINVAL;
+        return -1;
+    }
+    m_ready = true;
+    return 0;
+}
+
+
+bool Job::move_t::commit () noexcept
+{
+    if (!m_ready)
+        return false;
+
+    bool usage_freed = m_sched_move;
+    SchedCharge &charge = m_job.sched_charge;
+    if (m_sched_move) {
+        if (charge.jobs) {
+            charge.assoc->cur_sched_jobs--;
+            m_old_usage->cur_sched_jobs--;
+            m_assoc->cur_sched_jobs++;
+            m_new_usage->cur_sched_jobs++;
+        }
+        if (charge.resources) {
+            m_old_usage->cur_sched_nodes -= charge.nodes;
+            m_old_usage->cur_sched_cores -= charge.cores;
+            m_new_usage->cur_sched_nodes += charge.nodes;
+            m_new_usage->cur_sched_cores += charge.cores;
+        }
+        charge.assoc = m_assoc;
+        charge.queue.swap (m_sched_queue);
+    }
+    // only SCHED usage can free room for a held job
+    if (m_job.m_active_assoc && m_job.m_active_assoc != m_assoc) {
+        m_job.m_active_assoc->cur_active_jobs--;
+        m_assoc->cur_active_jobs++;
+        m_job.m_active_assoc = m_assoc;
+    }
+    if (m_queue_changed)
+        m_job.queue.swap (m_queue);
+    m_inserted = false;
+    m_ready = false;
+    return usage_freed;
 }
 
 
