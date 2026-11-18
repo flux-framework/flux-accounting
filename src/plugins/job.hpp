@@ -32,6 +32,7 @@ extern "C" {
 #include "jj.hpp"
 
 class Association;
+class QueueUsage;
 
 struct SchedCharge {
     Association *assoc = nullptr;
@@ -94,6 +95,35 @@ public:
     // move this job's active and SCHED usage to assoc and set its queue;
     // return true if SCHED usage was freed
     bool move_usage (Association *assoc, const std::string &queue);
+
+    // Prepare a transfer before changing external association ownership.
+    // The Job and associations must remain unchanged until commit/destruction;
+    // in particular, do not invoke callbacks while a move is prepared.
+    class move_t {
+    public:
+        explicit move_t (Job &job) : m_job (job) {}
+        ~move_t ();
+        move_t (const move_t &) = delete;
+        move_t &operator= (const move_t &) = delete;
+
+        // Failure leaves the Job and association usage unchanged.
+        int prepare (Association *assoc, const std::string &queue);
+        // Commit a successful preparation; return whether SCHED usage was
+        // freed.
+        bool commit () noexcept;
+
+    private:
+        Job &m_job;
+        Association *m_assoc = nullptr;
+        QueueUsage *m_old_usage = nullptr;
+        QueueUsage *m_new_usage = nullptr;
+        std::string m_queue;
+        std::string m_sched_queue;
+        bool m_queue_changed = false;
+        bool m_sched_move = false;
+        bool m_inserted = false;
+        bool m_ready = false;
+    };
 
     // add a dependency to the job's list of dependencies
     void add_dep (const std::string &dep);
