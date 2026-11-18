@@ -144,9 +144,6 @@ public:
     const Association *held_assoc () const { return m_held_assoc; }
 
 private:
-    // move only SCHED usage
-    bool move_sched (Association *assoc, const std::string &queue);
-
     SchedCharge sched_charge;
     // the association holding this job's active charge
     Association *m_active_assoc = nullptr;
