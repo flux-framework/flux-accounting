@@ -129,6 +129,8 @@ job_test02_t_LDADD = \
 
 job_usage_test08_t_SOURCES = \
 	plugins/test/job_usage_test08.cpp \
+	plugins/test/alloc_fail.hpp \
+	plugins/test/alloc_fail.cpp \
 	plugins/job.cpp \
 	plugins/job.hpp \
 	plugins/accounting.hpp \
