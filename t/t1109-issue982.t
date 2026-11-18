@@ -8,6 +8,7 @@ mkdir -p config
 
 MULTI_FACTOR_PRIORITY=${FLUX_BUILD_DIR}/src/plugins/.libs/mf_priority.so
 SUBMIT_AS=${SHARNESS_TEST_SRCDIR}/scripts/submit_as.py
+UPDATE_FAIL=${FLUX_BUILD_DIR}/t/.libs/mf-priority-update-fail.so
 DB=$(pwd)/FluxAccountingTest.db
 
 export TEST_UNDER_FLUX_SCHED_SIMPLE_MODE="limited=1"
@@ -21,7 +22,7 @@ mf_priority_counters_nonnegative() {
 }
 
 mf_priority_quiescent() {
-	flux jobtap query mf_priority.so >counters.json &&
+	flux jobtap query "${1:-mf_priority.so}" >counters.json &&
 	jq -e "[.. | objects | to_entries[] |
 		select(.key | startswith(\"cur_\")) | .value | numbers] |
 		all(. == 0)" counters.json &&
@@ -451,6 +452,111 @@ test_expect_success 'clean up jobs' '
 test_expect_success 'plugin is in clean state after cleanup' '
 	mf_priority_counters_nonnegative &&
 	mf_priority_quiescent
+'
+
+test_expect_success 'hold a job under bank A for a bank transfer' '
+	filler=$(flux python ${SUBMIT_AS} 50001 -N4 --queue=standby sleep inf) &&
+	flux job wait-event -t 5 ${filler} alloc &&
+	job=$(flux python ${SUBMIT_AS} 50001 -N2 --queue=pbatch sleep inf) &&
+	flux job wait-event -t 5 ${job} priority &&
+	held=$(flux python ${SUBMIT_AS} 50001 -N1 --queue=pbatch sleep inf) &&
+	flux job wait-event -t 5 \
+		--match-context=description=max-sched-nodes-queue-limit \
+		${held} dependency-add
+'
+
+test_expect_success 'held bank transfer follows destination limits' '
+	flux update ${held} bank=B &&
+	flux job wait-event -t 5 ${held} priority &&
+	flux jobtap query mf_priority.so >query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == 50001) |
+		.banks[] | select(.bank_name == \"A\") |
+		.cur_active_jobs == 2 and (.held_jobs | length) == 0" query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == 50001) |
+		.banks[] | select(.bank_name == \"B\") |
+		.cur_active_jobs == 1 and .cur_sched_jobs == 1 and
+		.queue_usage.pbatch.cur_sched_nodes == 1 and
+		(.held_jobs | length) == 0" query.json
+'
+
+test_expect_success 'held bank transfer cleans up balanced usage' '
+	flux cancel ${held} ${job} ${filler} &&
+	flux job wait-event -t 5 ${held} clean &&
+	flux job wait-event -t 5 ${job} clean &&
+	flux job wait-event -t 5 ${filler} clean &&
+	mf_priority_quiescent
+'
+
+# Inject a failure after the jobspec update has committed. The injected
+# failure drops the old bank_info as aux_set () does, so cleanup must
+# release the original charges recorded by the Job.
+test_expect_success 'unload priority plugin for update failure tests' '
+	flux jobtap remove mf_priority.so
+'
+
+test_expect_success 'aux: load plugin with update failure injection' '
+	flux jobtap load ${UPDATE_FAIL} \
+		"config=$(flux account export-json)" fail-bank-info=transfer
+'
+
+test_expect_success 'aux: create SCHED and held jobs under bank A' '
+	filler=$(flux python ${SUBMIT_AS} 50001 -N4 --queue=standby sleep inf) &&
+	flux job wait-event -t 5 ${filler} alloc &&
+	job=$(flux python ${SUBMIT_AS} 50001 -N2 --queue=pbatch sleep inf) &&
+	flux job wait-event -t 5 ${job} priority &&
+	held=$(flux python ${SUBMIT_AS} 50001 -N1 --queue=pbatch sleep inf) &&
+	flux job wait-event -t 5 \
+		--match-context=description=max-sched-nodes-queue-limit \
+		${held} dependency-add
+'
+
+test_expect_success 'aux: failed held bank update cleans up old owner' '
+	flux update ${held} bank=B &&
+	flux job wait-event -t 5 \
+		--match-context=attributes.system.bank=B \
+		${held} jobspec-update &&
+	flux job wait-event -t 5 --match-context=type=mf_priority \
+		${held} exception >exception.out &&
+	grep "failed to move job accounting: Cannot allocate memory" \
+		exception.out &&
+	flux job wait-event -t 5 ${held} clean &&
+	flux jobtap query mf-priority-update-fail.so >query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == 50001) |
+		.banks[] | select(.bank_name == \"A\") |
+		.cur_active_jobs == 2 and .cur_sched_jobs == 1 and
+		(.held_jobs | length) == 0" query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == 50001) |
+		.banks[] | select(.bank_name == \"B\") |
+		.cur_active_jobs == 0 and (.held_jobs | length) == 0" query.json
+'
+
+test_expect_success 'aux: failed SCHED update releases recorded usage' '
+	flux update ${job} bank=B queue=pdebug &&
+	flux job wait-event -t 5 \
+		--match-context=attributes.system.queue=pdebug \
+		${job} jobspec-update &&
+	flux job wait-event -t 5 --match-context=type=mf_priority \
+		${job} exception >exception.out &&
+	grep "failed to move job accounting: Cannot allocate memory" \
+		exception.out &&
+	flux job wait-event -t 5 ${job} clean &&
+	flux jobtap query mf-priority-update-fail.so >query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == 50001) |
+		.banks[] | select(.bank_name == \"A\") |
+		.cur_active_jobs == 1 and .cur_sched_jobs == 0 and
+		.queue_usage.pbatch.cur_sched_nodes == 0 and
+		.queue_usage.pbatch.cur_sched_cores == 0" query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == 50001) |
+		.banks[] | select(.bank_name == \"B\") |
+		.cur_active_jobs == 0 and .cur_sched_jobs == 0 and
+		(.queue_usage | has(\"pdebug\") | not)" query.json
+'
+
+test_expect_success 'aux: all usage and held entries clean up' '
+	flux cancel ${filler} &&
+	flux job wait-event -t 5 ${filler} clean &&
+	mf_priority_quiescent mf-priority-update-fail.so &&
+	flux jobtap remove mf-priority-update-fail.so
 '
 
 test_expect_success 'shut down flux-accounting service' '
