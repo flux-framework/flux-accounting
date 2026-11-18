@@ -14,7 +14,10 @@ extern "C" {
 #endif
 }
 
+#include <cerrno>
+
 #include "src/plugins/accounting.hpp"
+#include "alloc_fail.hpp"
 #include "src/common/libtap/tap.h"
 
 static void init_job (Job &job)
@@ -182,10 +185,147 @@ static void test_move_without_usage ()
     ok (!job.active_charged (),
         "uncharged move does not create an active charge");
     ok (job.queue == "debug", "uncharged move still updates job queue");
+    ok (first.queue_usage.empty () && second.queue_usage.empty (),
+        "uncharged move does not create queue-usage entries");
     ok (empty_usage (first) && empty_usage (second),
         "uncharged move leaves associations empty");
     ok (first.cur_run_jobs == 0 && second.cur_run_jobs == 0,
         "active accounting does not alter running counts");
+}
+
+
+static void test_discard_prepared_move ()
+{
+    Association first = {};
+    Association second = {};
+    Job job;
+
+    init_job (job);
+    job.charge_active (&first);
+    job.charge_sched (&first, "batch");
+    {
+        Job::move_t move (job);
+        ok (move.prepare (&second, "debug") == 0, "prepare a combined move");
+        ok (job.queue == "batch" && first.cur_active_jobs == 1
+            && first.cur_sched_jobs == 1 && empty_usage (second),
+            "preparation does not change queue or charge ownership");
+    }
+    ok (second.queue_usage.empty (),
+        "discard removes the uncommitted destination queue entry");
+    second.queue_usage["debug"].cur_run_jobs = 3;
+    {
+        Job::move_t move (job);
+        ok (move.prepare (&second, "debug") == 0,
+            "prepare into an existing destination entry");
+    }
+    ok (second.queue_usage.size () == 1
+        && second.queue_usage.at ("debug").cur_run_jobs == 3,
+        "discard preserves an existing destination entry and its usage");
+    Job::move_t invalid (job);
+    ok (invalid.prepare (nullptr, "debug") == -1 && errno == EINVAL,
+        "preparation rejects a null destination");
+    job.release_active ();
+    job.release_sched_jobs ();
+    job.release_sched_resources ();
+    ok (empty_usage (first), "discard leaves original charges releasable");
+}
+
+
+static void test_prepared_commit ()
+{
+    Association assoc = {};
+    Job job;
+    const std::string queue (128, 'q');
+
+    init_job (job);
+    job.charge_active (&assoc);
+    job.charge_sched (&assoc, "batch");
+    job.resources["node"] = 20;
+    job.resources["core"] = 80;
+    Job::move_t move (job);
+    ok (move.prepare (&assoc, queue) == 0,
+        "prepare a long queue name within the same association");
+    alloc_failed = false;
+    alloc_fail_after = 0;
+    bool freed = move.commit ();
+    alloc_fail_after = -1;
+    ok (freed && !alloc_failed, "commit frees usage without allocating");
+    ok (job.queue == queue && assoc.cur_active_jobs == 1
+        && assoc.cur_sched_jobs == 1
+        && assoc.queue_usage.at ("batch").cur_sched_nodes == 0
+        && assoc.queue_usage.at (queue).cur_sched_nodes == 2
+        && assoc.queue_usage.at (queue).cur_sched_cores == 8,
+        "same-association commit preserves charge snapshots and totals");
+    alloc_failed = false;
+    alloc_fail_after = 0;
+    int rc = move.prepare (&assoc, job.queue);
+    freed = rc == 0 && move.commit ();
+    alloc_fail_after = -1;
+    ok (rc == 0 && !freed && !alloc_failed,
+        "repeated prepared move is allocation-free");
+    job.release_sched_resources ();
+    ok (move.prepare (&assoc, "batch") == 0 && move.commit (),
+        "prepared move also supports a remaining SCHED jobs-only charge");
+    ok (assoc.queue_usage.at ("batch").cur_sched_jobs == 1
+        && assoc.queue_usage.at ("batch").cur_sched_nodes == 0,
+        "jobs-only move does not recreate released resources");
+    job.release_active ();
+    job.release_sched_jobs ();
+    ok (empty_usage (assoc), "prepared and partial moves release cleanly");
+}
+
+
+// Walk all C++ allocations, including long strings, the hash node and buckets.
+// Each failed attempt must preserve the old charges and query-visible entries.
+static void test_move_allocation_failures ()
+{
+    const std::string queue (128, 'q');
+    bool reached_success = false;
+    int failures = 0;
+
+    for (int fail_after = 0; fail_after < 32; fail_after++) {
+        Association first = {};
+        Association second = {};
+        Job job;
+        init_job (job);
+        job.charge_active (&first);
+        job.charge_sched (&first, "batch");
+        Job::move_t move (job);
+        alloc_failed = false;
+        alloc_fail_after = fail_after;
+        int rc = move.prepare (&second, queue);
+        if (rc == 0)
+            rc = move.commit () ? 1 : 0;
+        int saved_errno = errno;
+        alloc_fail_after = -1;
+        if (alloc_failed) {
+            failures++;
+            ok (rc == -1 && saved_errno == ENOMEM,
+                "allocation %d failure is reported", fail_after);
+            ok (job.queue == "batch" && job.active_charged ()
+                && job.sched_jobs_charged () && job.sched_resources_charged ()
+                && first.cur_active_jobs == 1 && first.cur_sched_jobs == 1
+                && first.queue_usage.size () == 1
+                && first.queue_usage.at ("batch").cur_sched_nodes == 2
+                && first.queue_usage.at ("batch").cur_sched_cores == 8
+                && empty_usage (second) && second.queue_usage.empty (),
+                "allocation %d failure preserves all recorded state",
+                fail_after);
+        } else {
+            ok (rc == 1 && job.queue == queue,
+                "move succeeds once all preparation allocations succeed");
+            reached_success = true;
+        }
+        job.release_active ();
+        job.release_sched_jobs ();
+        job.release_sched_resources ();
+        ok (empty_usage (first) && empty_usage (second),
+            "allocation attempt %d leaves balanced cleanup", fail_after);
+        if (reached_success)
+            break;
+    }
+    ok (failures > 0 && reached_success,
+        "allocation coverage reaches both failure and success");
 }
 
 
@@ -197,6 +337,9 @@ int main (int argc, char *argv[])
     test_bank_move ();
     test_combined_usage_moves ();
     test_move_without_usage ();
+    test_discard_prepared_move ();
+    test_prepared_commit ();
+    test_move_allocation_failures ();
     done_testing ();
     return 0;
 }
