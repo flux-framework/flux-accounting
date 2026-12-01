@@ -20,7 +20,7 @@ import shutil
 from argparse import RawDescriptionHelpFormatter
 
 from fluxacct.database import create as c
-from fluxacct.database import paths, schema
+from fluxacct.database import info, paths, schema
 from fluxacct.policy import constants
 from fluxacct import util
 
@@ -381,6 +381,10 @@ def update_db(path, new_db):
             init_priority_factor_table(old_cur)
             init_config_table(old_cur)
             init_project_usage_state(old_cur)
+            associations = old_cur.execute(
+                "SELECT username, userid, bank, job_usage FROM association_table"
+            ).fetchall()
+            info.initialize_association_usage(old_cur, associations)
 
             # update user_version for DB
             old_cur.execute("PRAGMA user_version = %d" % (schema.DB_SCHEMA_VERSION))
