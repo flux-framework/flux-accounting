@@ -268,54 +268,6 @@ def modify_queues(
     return 0
 
 
-def insert_per_assoc_usage_rows(conn, cur, username, uid, bank):
-    """
-    Insert a row for each job usage period into job_usage_per_association_table for a
-    newly added association. The number of periods is determined by the
-    PriorityUsageResetPeriod and PriorityDecayHalfLife values in config_table.
-
-    If "continuous" is selected for the usage decay mode, then we don't need to insert
-    any rows into job_usage_per_association_table since all usage is kept in just one
-    column in association_table.
-
-    Args:
-        conn: The SQLite Connection object.
-        cur: The SQLite Cursor object.
-        username: The username of the association.
-        uid: The userid of the association.
-        bank: The bank the association belongs to.
-    """
-    if info.get_decay_method(cur) == "continuous":
-        return
-
-    cur.execute(
-        "SELECT value FROM config_table WHERE key='priority_usage_reset_period'"
-    )
-    reset_period = cur.fetchone()
-
-    cur.execute("SELECT value FROM config_table WHERE key='priority_decay_half_life'")
-    half_life = cur.fetchone()
-
-    if reset_period and half_life:
-        num_periods = int(float(reset_period[0]) / float(half_life[0]))
-        if num_periods <= 0:
-            # if the number of periods is not > 0, fall back to default behavior
-            num_periods = 4
-    else:
-        # fall back to default behavior, which is just 4 1-week long periods
-        num_periods = 4
-
-    for period in range(num_periods):
-        conn.execute(
-            """
-            INSERT OR IGNORE INTO job_usage_per_association_table
-            (username, userid, bank, period, value)
-            VALUES (?, ?, ?, ?, 0.0)
-            """,
-            (username, uid, bank, period),
-        )
-
-
 ###############################################################
 #                                                             #
 #                   Subcommand Functions                      #
@@ -517,52 +469,37 @@ def add_user(
         if default_project not in projects.split(","):
             projects += f",{default_project}"
 
-    # insert the user values into association_table
-    cur.execute(
-        """
-        INSERT INTO association_table (creation_time, mod_time, username,
-                                       userid, bank, default_bank, shares,
-                                       fairshare, max_running_jobs, max_active_jobs,
-                                       max_nodes, max_cores, queues, projects,
-                                       default_project, max_sched_jobs)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            int(time.time()),
-            int(time.time()),
-            username,
-            uid,
-            bank,
-            default_bank,
-            shares,
-            fairshare,
-            max_running_jobs,
-            max_active_jobs,
-            max_nodes,
-            max_cores,
-            queues,
-            projects,
-            default_project,
-            max_sched_jobs,
-        ),
-    )
-    # insert the user values into job_usage_factor_table
-    cur.execute(
-        """
-        INSERT OR IGNORE INTO job_usage_factor_table (username, userid, bank)
-        VALUES (?, ?, ?)
-        """,
-        (
-            username,
-            uid,
-            bank,
-        ),
-    )
-    # insert per-period usage rows into job_usage_per_association_table
-    insert_per_assoc_usage_rows(conn, cur, username, uid, bank)
-
-    # commit changes
-    conn.commit()
+    with conn:
+        # insert the user values into association_table
+        cur.execute(
+            """
+            INSERT INTO association_table (creation_time, mod_time, username,
+                                           userid, bank, default_bank, shares,
+                                           fairshare, max_running_jobs, max_active_jobs,
+                                           max_nodes, max_cores, queues, projects,
+                                           default_project, max_sched_jobs)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                int(time.time()),
+                int(time.time()),
+                username,
+                uid,
+                bank,
+                default_bank,
+                shares,
+                fairshare,
+                max_running_jobs,
+                max_active_jobs,
+                max_nodes,
+                max_cores,
+                queues,
+                projects,
+                default_project,
+                max_sched_jobs,
+            ),
+        )
+        info.initialize_association_usage(cur, [(username, uid, bank, 0.0)])
 
     return 0
 

@@ -92,6 +92,21 @@ class ContinuousDecayCalculator(JobUsageCalculator):
             [(usage, userid, bank) for (userid, bank), usage in contributions.items()],
         )
 
+    def advance_decay_for_import(self, now):
+        """Age existing totals before an import adds usage at now."""
+        cur = self.conn.cursor()
+        last_update, initialized = self._last_update(cur, now)
+        if initialized or now <= last_update:
+            return
+        half_life = self._get_config_float(cur, "priority_decay_half_life", 604800.0)
+        decay_factor = self._get_config_float(cur, "decay_factor", 0.5)
+        retention = retention_factor(now - last_update, half_life, decay_factor)
+        self._update_association_usage(cur, retention, {})
+        cur.execute(
+            "UPDATE usage_decay_state SET last_update=? WHERE cluster='cluster'",
+            (now,),
+        )
+
     def update(self):
         LOGGER.info(
             "beginning job-usage update for flux-accounting DB; "

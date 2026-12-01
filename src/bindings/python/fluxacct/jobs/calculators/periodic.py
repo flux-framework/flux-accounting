@@ -10,6 +10,7 @@
 # SPDX-License-Identifier: LGPL-3.0
 ###############################################################
 import logging
+import math
 import sqlite3
 import time
 from collections import defaultdict
@@ -239,6 +240,52 @@ class PeriodicUsageCalculator(JobUsageCalculator):
                 WHERE cluster='cluster'
                 """
             self.conn.execute(update_timestamp_stmt, ((float(end_hl) + hl_period),))
+
+    def advance_decay_for_import(self, now):
+        """Age existing bins before an import seeds the current period."""
+        cur = self.conn.cursor()
+        end = float(
+            cur.execute(
+                "SELECT end_half_life_period FROM t_half_life_period_table "
+                "WHERE cluster='cluster'"
+            ).fetchone()[0]
+        )
+        half_life = float(
+            cur.execute(
+                "SELECT value FROM config_table WHERE key='priority_decay_half_life'"
+            ).fetchone()[0]
+        )
+        if half_life <= 0:
+            raise ValueError("priority_decay_half_life must be greater than 0")
+        cutoff = now - half_life
+        if end >= cutoff:
+            return
+
+        periods = math.ceil((cutoff - end) / half_life)
+        associations = cur.execute("""
+            SELECT username, bank, MAX(period)
+            FROM job_usage_per_association_table
+            JOIN association_table USING (username, bank)
+            GROUP BY username, bank
+            """).fetchall()
+        for username, bank, max_period in associations:
+            total = 0.0
+            if periods > max_period:
+                # Even the newest pre-import bin has expired.
+                cur.execute(
+                    "UPDATE job_usage_per_association_table SET value=0.0 "
+                    "WHERE username=? AND bank=?",
+                    (username, bank),
+                )
+            else:
+                for _ in range(periods):
+                    total = self.apply_decay_factor(username, bank)
+            self.update_usage_col(total, username, bank)
+        cur.execute(
+            "UPDATE t_half_life_period_table SET end_half_life_period=? "
+            "WHERE cluster='cluster'",
+            (max(cutoff, end + periods * half_life),),
+        )
 
     def update(self):
         LOGGER.info(
