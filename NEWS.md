@@ -1,3 +1,34 @@
+flux-accounting version 0.63.0 - 2026-12-01
+-------------------------------------------
+
+#### Fixes
+
+* database: remove unused queue properties (#1019)
+
+* queues.py: fix field comparison (#1021)
+
+* plugin: fetch bank priority instead of using cached value (#1022)
+
+* `edit-user`: sync userid update across all tables that include it (#1026)
+
+* data_writer_db: bind fair-share as double when writing to database (#1028)
+
+* weighted tree: use double when accumulating sibling usage (#1031)
+
+* plugin: preserve charges on placeholder associations, use method to determine
+placeholder status (#1032)
+
+* plugin: accurately reconcile jobs held under `"DNE"` while it waits for valid
+flux-accounting data (#1033)
+
+#### Testing
+
+* ci: upgrade black to `26.10.1` (#1029)
+
+* docker-run-checks: add `--name` optional argument (#1035)
+
+* github: bump the github-actions group with 2 updates (#1038)
+
 flux-accounting version 0.63.0 - 2026-11-03
 -------------------------------------------
 
