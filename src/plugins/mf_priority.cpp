@@ -2125,15 +2125,25 @@ static int update_bank_cb (flux_plugin_t *p,
 {
     int userid;
     char *bank = NULL;
+    flux_job_state_t state;
     Association *a;
 
     if (flux_plugin_arg_unpack (args,
                                 FLUX_PLUGIN_ARG_IN,
-                                "{s:i, s:s}",
+                                "{s:i, s:s, s:i}",
                                 "userid", &userid,
-                                "value", &bank) < 0) {
+                                "value", &bank,
+                                "state", &state) < 0) {
         return flux_jobtap_error (p, args, "unable to unpack bank arg");
     }
+
+    // a running job's run and resource counts are charged to its current
+    // association and are not moved by job.update, so reject the update
+    if (state == FLUX_JOB_STATE_RUN || state == FLUX_JOB_STATE_CLEANUP)
+        return flux_jobtap_error (p,
+                                  args,
+                                  "update of bank for running job not "
+                                  "supported");
 
     // look up association
     a = get_association (userid, bank, users, users_def_bank);
