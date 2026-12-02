@@ -150,6 +150,14 @@ test_expect_success 'check that plugin also sees the job update' '
 	jq -e ".mf_priority_map[] | select(.userid == 5001) | .banks[1].cur_active_jobs == 0" <query.json
 '
 
+test_expect_success 'cancelling the updated job clears active jobs on both banks' '
+	flux cancel ${job6} &&
+	flux job wait-event -t 15 ${job6} clean &&
+	flux jobtap query mf_priority.so > query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == 5001) | .banks[0].cur_active_jobs == 0" <query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == 5001) | .banks[1].cur_active_jobs == 0" <query.json
+'
+
 test_expect_success 'shut down flux-accounting service' '
 	flux python -c "import flux; flux.Flux().rpc(\"accounting.shutdown_service\").get()"
 '
