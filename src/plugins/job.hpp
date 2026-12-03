@@ -76,9 +76,19 @@ public:
     bool charge_sched (Association *assoc, const std::string &queue);
     bool release_sched_jobs ();
     bool release_sched_resources ();
-    bool move_sched (Association *assoc, const std::string &queue);
     bool sched_jobs_charged () const { return sched_charge.jobs; }
     bool sched_resources_charged () const { return sched_charge.resources; }
+
+    // charge, release, or move this job's association usage
+    bool charge_active (Association *assoc);
+    bool release_active ();
+    // return whether this job has an "active" usage charge
+    bool active_charged () const { return m_active_assoc != nullptr; }
+    // return the association holding this job's active charge, or nullptr
+    const Association *active_assoc () const { return m_active_assoc; }
+    // move this job's active and SCHED usage to assoc and set its queue;
+    // return true if SCHED usage was freed
+    bool move_usage (Association *assoc, const std::string &queue);
 
     // add a dependency to the job's list of dependencies
     void add_dep (const std::string &dep);
@@ -90,7 +100,13 @@ public:
     void remove_dep (const std::string &dep);
 
 private:
+    // move only SCHED usage; callers use move_usage () so that active usage
+    // always moves with it
+    bool move_sched (Association *assoc, const std::string &queue);
+
     SchedCharge sched_charge;
+    // owned by the aux Job; copies must not be charged or released
+    Association *m_active_assoc = nullptr;
 };
 
 #endif // JOB_H

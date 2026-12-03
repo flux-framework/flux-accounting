@@ -1,6 +1,6 @@
 #!/bin/bash
 
-test_description='test updating the bank for a pending job in priority plugin'
+test_description='test updating the bank for pending and running jobs in priority plugin'
 
 . `dirname $0`/sharness.sh
 
@@ -101,6 +101,23 @@ test_expect_success 'update urgency of held jobs so they transition to RUN' '
 	flux job wait-event -t 10 ${job2} alloc
 '
 
+test_expect_success 'updating the bank of a running job is rejected' '
+	test_must_fail flux update ${job1} bank=A > running_job.out 2>&1 &&
+	test_debug "cat running_job.out" &&
+	grep "update of bank for running job not supported" running_job.out
+'
+
+test_expect_success 'rejected update leaves running job counts on original bank' '
+	flux jobtap query mf_priority.so > query.json &&
+	test_debug "jq -S . <query.json" &&
+	jq -e ".mf_priority_map[] | select(.userid == 5001) | .banks[0].bank_name == \"A\"" <query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == 5001) | .banks[0].cur_active_jobs == 0" <query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == 5001) | .banks[0].cur_run_jobs == 0" <query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == 5001) | .banks[1].bank_name == \"B\"" <query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == 5001) | .banks[1].cur_active_jobs == 2" <query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == 5001) | .banks[1].cur_run_jobs == 2" <query.json
+'
+
 test_expect_success 'update a job to another bank that is at max-run-jobs limit' '
 	job5=$(flux python ${SUBMIT_AS} 5001 --urgency=0 sleep 30) &&
 	test_must_fail flux update ${job5} bank=B > max_run_jobs.out 2>&1 &&
@@ -130,6 +147,14 @@ test_expect_success 'check that plugin also sees the job update' '
 	jq -e ".mf_priority_map[] | select(.userid == 5001) | .banks[0].bank_name == \"A\"" <query.json &&
 	jq -e ".mf_priority_map[] | select(.userid == 5001) | .banks[0].cur_active_jobs == 1" <query.json &&
 	jq -e ".mf_priority_map[] | select(.userid == 5001) | .banks[1].bank_name == \"B\"" <query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == 5001) | .banks[1].cur_active_jobs == 0" <query.json
+'
+
+test_expect_success 'cancelling the updated job clears active jobs on both banks' '
+	flux cancel ${job6} &&
+	flux job wait-event -t 15 ${job6} clean &&
+	flux jobtap query mf_priority.so > query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == 5001) | .banks[0].cur_active_jobs == 0" <query.json &&
 	jq -e ".mf_priority_map[] | select(.userid == 5001) | .banks[1].cur_active_jobs == 0" <query.json
 '
 
