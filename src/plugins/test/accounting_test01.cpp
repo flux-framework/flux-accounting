@@ -64,17 +64,13 @@ static Association make_association (const std::string &bank_name)
 
 
 /*
- * helper function to create a test Job object
+ * helper function to initialize a test Job object
  */
-static Job make_job (flux_jobid_t id, int nnodes, int ncores)
+static void init_job (Job &job, flux_jobid_t id, int nnodes, int ncores)
 {
-    Job job {};
-
     job.id = id;
     job.resources["node"] = nnodes;
     job.resources["core"] = ncores;
-
-    return job;
 }
 
 
@@ -327,7 +323,8 @@ static void test_check_map_dne_true ()
 static void test_sched_usage_double_charge ()
 {
     Association a = make_association ("bank_A");
-    Job job = make_job (1, 2, 8);
+    Job job;
+    init_job (job, 1, 2, 8);
 
     a.cur_sched_jobs = 0;
 
@@ -353,7 +350,8 @@ static void test_sched_usage_double_charge ()
 static void test_sched_usage_double_release ()
 {
     Association a = make_association ("bank_A");
-    Job job = make_job (1, 2, 8);
+    Job job;
+    init_job (job, 1, 2, 8);
     bool released_jobs;
     bool released_resources;
 
@@ -386,7 +384,8 @@ static void test_sched_usage_double_release ()
 static void test_sched_usage_release_without_charge ()
 {
     Association a = make_association ("bank_A");
-    Job job = make_job (1, 2, 8);
+    Job job;
+    init_job (job, 1, 2, 8);
 
     a.cur_sched_jobs = 0;
 
@@ -407,7 +406,8 @@ static void test_sched_usage_release_without_charge ()
 static void test_sched_usage_move_same_association_and_queue ()
 {
     Association a = make_association ("bank_A");
-    Job job = make_job (1, 2, 8);
+    Job job;
+    init_job (job, 1, 2, 8);
 
     a.cur_sched_jobs = 0;
     job.queue = "pbatch";
@@ -436,7 +436,8 @@ static void test_sched_usage_move_across_associations ()
 {
     Association old_assoc = make_association ("bank_A");
     Association new_assoc = make_association ("bank_B");
-    Job job = make_job (1, 2, 8);
+    Job job;
+    init_job (job, 1, 2, 8);
 
     old_assoc.cur_sched_jobs = 0;
     new_assoc.cur_sched_jobs = 0;

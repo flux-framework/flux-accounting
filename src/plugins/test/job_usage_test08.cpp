@@ -17,13 +17,10 @@ extern "C" {
 #include "src/plugins/accounting.hpp"
 #include "src/common/libtap/tap.h"
 
-static Job make_job ()
+static void init_job (Job &job)
 {
-    Job job;
-
     job.resources["node"] = 2;
     job.resources["core"] = 8;
-    return job;
 }
 
 
@@ -47,8 +44,9 @@ static void test_active_charge_lifecycle ()
 {
     Association first = {};
     Association second = {};
-    Job job = make_job ();
+    Job job;
 
+    init_job (job);
     ok (!job.active_charged (), "new job has no active charge");
     ok (job.active_assoc () == nullptr, "new job has no active owner");
     ok (job.charge_active (&first), "first active charge succeeds");
@@ -72,9 +70,11 @@ static void test_active_moves ()
 {
     Association first = {};
     Association second = {};
-    Job one = make_job ();
-    Job two = make_job ();
+    Job one;
+    Job two;
 
+    init_job (one);
+    init_job (two);
     one.charge_active (&first);
     two.charge_active (&first);
     ok (first.cur_active_jobs == 2, "multiple jobs contribute to active usage");
@@ -102,8 +102,9 @@ static void test_bank_move ()
 {
     Association first = {};
     Association second = {};
-    Job job = make_job ();
+    Job job;
 
+    init_job (job);
     first.bank_name = "A";
     second.bank_name = "B";
     job.charge_active (&first);
@@ -136,8 +137,9 @@ static void test_combined_usage_moves ()
 {
     Association first = {};
     Association second = {};
-    Job job = make_job ();
+    Job job;
 
+    init_job (job);
     job.charge_active (&first);
     job.charge_sched (&first, "batch");
     job.resources["node"] = 20;
@@ -170,8 +172,9 @@ static void test_move_without_usage ()
 {
     Association first = {};
     Association second = {};
-    Job job = make_job ();
+    Job job;
 
+    init_job (job);
     job.charge_active (&first);
     job.release_active ();
     ok (!job.move_usage (&second, "debug"),
