@@ -186,6 +186,7 @@ else
         -e TEST_CHECK_PREREQS \
         -e FLUX_TEST_TIMEOUT \
         -e FLUX_TEST_SIZE_MAX \
+        -e FLUX_TEST_VALGRIND_TESTS \
         -e PYTHON_VERSION \
         -e PRELOAD \
         -e POISON \

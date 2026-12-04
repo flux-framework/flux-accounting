@@ -171,6 +171,9 @@ matrix.add_build(
     name="noble",
     image="noble",
     docker_tag=True,
+    env=dict(
+        FLUX_TEST_VALGRIND_TESTS="t1119-mf-priority-held-job-tracking.t",
+    ),
 )
 
 # Ubuntu: gcc-8
