@@ -182,6 +182,39 @@ class TestAccountingCLI(unittest.TestCase):
         self.assertEqual(usage_assoc_user1, 200)
         self.assertEqual(usage_project, 200)
 
+    def test_04_clear_parent_bank_usage(self):
+        b.add_bank(conn, "division", 1, "root")
+        b.add_bank(conn, "group", 1, "division")
+        b.add_bank(conn, "team1", 1, "division")
+        b.add_bank(conn, "team2", 1, "group")
+        u.add_user(conn, username="alice", bank="team1", uid=50002)
+        u.add_user(conn, username="bob", bank="team2", uid=50003)
+
+        with conn:
+            cur.executemany(
+                "UPDATE bank_table SET job_usage=? WHERE bank=?",
+                [(300, "division"), (200, "group"), (100, "team1"), (200, "team2")],
+            )
+            cur.executemany(
+                "UPDATE association_table SET job_usage=? WHERE bank=?",
+                [(100, "team1"), (200, "team2")],
+            )
+
+        j.clear_usage(conn, banks=["division"])
+
+        bank_usage = dict(cur.execute("""
+            SELECT bank, job_usage FROM bank_table
+            WHERE bank IN ('division', 'group', 'team1', 'team2')
+            """))
+        self.assertEqual(
+            bank_usage, {"division": 0, "group": 0, "team1": 0, "team2": 0}
+        )
+        association_usage = dict(cur.execute("""
+            SELECT username, job_usage FROM association_table
+            WHERE bank IN ('team1', 'team2')
+            """))
+        self.assertEqual(association_usage, {"alice": 0, "bob": 0})
+
     # remove database and log file
     @classmethod
     def tearDownClass(self):
