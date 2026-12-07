@@ -190,19 +190,16 @@ def with_cursor(func):
     return wrapper
 
 
-def update_parent_bank_usage(conn, bank):
+def update_parent_bank_usage(cur, bank):
     """
     Recursively update the job_usage for a bank's parent banks up to the root.
 
-    This function should be called after a leaf bank's job_usage has been updated.
-    It will propagate the changes up through the hierarchy.
+    Call this after updating a bank's job_usage. The caller owns the transaction.
 
     Args:
-        conn: The SQLite Connection object.
+        cur: The SQLite Cursor object.
         bank: The name of the bank whose parents need updating.
     """
-    cur = conn.cursor()
-
     cur.execute("SELECT parent_bank FROM bank_table WHERE bank=?", (bank,))
     result = cur.fetchone()
 
@@ -225,10 +222,8 @@ def update_parent_bank_usage(conn, bank):
     cur.execute(
         "UPDATE bank_table SET job_usage=? WHERE bank=?", (total_usage, parent_bank)
     )
-    conn.commit()
-
     # recursively update the parent's parent
-    update_parent_bank_usage(conn, parent_bank)
+    update_parent_bank_usage(cur, parent_bank)
 
 
 class JobIDFormat:

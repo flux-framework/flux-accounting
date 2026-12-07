@@ -342,7 +342,7 @@ def clear_usage_period_columns(cur, bank):
 @with_cursor
 def clear_usage(conn, cur, banks, ignore_older_than=None):
     """
-    Reset job usage for one or more banks in the flux-accounting database.
+    Reset job usage for one or more banks and their descendants.
 
     Args:
         conn: The SQLite Connection object.
@@ -350,43 +350,48 @@ def clear_usage(conn, cur, banks, ignore_older_than=None):
         ignore_older_than: The timestamp in which all older jobs will not be considered
             towards job usage.
     """
-    ignore_timestamp = None
-    if ignore_older_than is not None:
+    if ignore_older_than is None:
+        ignore_timestamp = int(time.time())
+    else:
         ignore_timestamp = int(util.parse_timestamp(ignore_older_than))
 
-    if len(banks) > 0:
-        # one or more banks has been passed in to have their usage wiped
-        for bank in banks:
-            # first, reset the historical job usage for the bank
-            cur.execute("UPDATE bank_table SET job_usage=0 WHERE bank=?", (bank,))
-            # then reset usage/fair-share for all associations under this bank
+    requested_banks = set(banks)
+    if not requested_banks:
+        return 0
+
+    with conn:
+        if not conn.in_transaction:
+            # Keep the hierarchy stable between discovery and the reset.
+            cur.execute("BEGIN IMMEDIATE")
+
+        affected_banks = set()
+        for bank in requested_banks:
+            rows = cur.execute(
+                """
+                WITH RECURSIVE subtree(bank) AS (
+                    SELECT bank FROM bank_table WHERE bank=?
+                    UNION
+                    SELECT b.bank FROM bank_table b
+                    JOIN subtree s ON b.parent_bank = s.bank
+                )
+                SELECT bank FROM subtree
+                """,
+                (bank,),
+            )
+            affected_banks.update(row[0] for row in rows)
+
+        for bank in affected_banks:
             cur.execute(
-                "UPDATE association_table SET job_usage=0 WHERE bank=?", (bank,)
+                "UPDATE bank_table SET job_usage=0, ignore_older_than=? WHERE bank=?",
+                (ignore_timestamp, bank),
             )
             cur.execute(
-                "UPDATE association_table SET fairshare=0.5 WHERE bank=?", (bank,)
+                "UPDATE association_table SET job_usage=0, fairshare=0.5 WHERE bank=?",
+                (bank,),
             )
-            # reset all usage periods for associations under this bank
             clear_usage_period_columns(cur, bank)
-            # propagate new usage up parent banks to root bank
-            util.update_parent_bank_usage(conn, bank)
-            if ignore_timestamp is not None:
-                # update bank_table with new ignore timestamp
-                cur.execute(
-                    "UPDATE bank_table SET ignore_older_than=? WHERE bank=?",
-                    (ignore_timestamp, bank),
-                )
-            else:
-                # update bank_table with the current time to no longer consider any jobs
-                # older than right now
-                cur.execute(
-                    "UPDATE bank_table SET ignore_older_than=? WHERE bank=?",
-                    (
-                        int(time.time()),
-                        bank,
-                    ),
-                )
-            # commit changes
-            conn.commit()
+
+        for bank in requested_banks & affected_banks:
+            util.update_parent_bank_usage(cur, bank)
 
     return 0
