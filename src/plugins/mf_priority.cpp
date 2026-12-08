@@ -1717,6 +1717,25 @@ static int depend_cb (flux_plugin_t *p,
                                          "resources for job");
             return -1;
         }
+        Job *j = static_cast<Job *> (flux_jobtap_job_aux_get (
+                                                        p,
+                                                        id,
+                                                        "mf_priority:job_info"));
+        // active charges count jobs only, and SCHED charges snapshot resources
+        if (j && j->resources != job.resources) {
+            try {
+                auto resources = job.resources;
+                j->resources.swap (resources);
+            } catch (const std::bad_alloc &) {
+                flux_jobtap_raise_exception (p,
+                                             id,
+                                             "mf_priority",
+                                             0,
+                                             "job.state.depend: unable to save "
+                                             "resource counts");
+                return -1;
+            }
+        }
         // look up the association's current number of running jobs in this
         // queue; if it cannot be found in the map, an entry in the Association
         // object will be initialized with a current running jobs count of 0
