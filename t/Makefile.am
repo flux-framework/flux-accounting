@@ -1,6 +1,12 @@
 AM_LDFLAGS = \
 	$(CODE_COVERAGE_LIBS)
 
+check_LTLIBRARIES = expand-job-resources.la
+expand_job_resources_la_SOURCES = plugins/expand-job-resources.c
+expand_job_resources_la_CPPFLAGS = $(FLUX_CORE_CFLAGS) $(JANSSON_CFLAGS)
+expand_job_resources_la_LDFLAGS = $(fluxplugin_ldflags) -module -rpath /nowhere
+expand_job_resources_la_LIBADD = $(FLUX_CORE_LIBS) $(JANSSON_LIBS)
+
 # This list is included in both TESTS and dist_check_SCRIPTS.
 TESTSCRIPTS = \
 	t0000-sharness.t \
@@ -120,6 +126,7 @@ TESTSCRIPTS = \
 	t1115-bash-completion.t \
 	t1116-issue1025.t \
 	t1117-issue1030.t \
+	t1118-mf-priority-resource-recount.t \
 	t5000-valgrind.t \
 	python/t1000-example.py \
 	python/t1001_db.py \
