@@ -2363,6 +2363,26 @@ static const struct flux_plugin_handler tab[] = {
 
 extern "C" int flux_plugin_init (flux_plugin_t *p)
 {
+    static bool initialized = false;
+    flux_t *h = flux_jobtap_get_flux (p);
+
+    // jobtap checks for duplicate plugins *after* calling flux_plugin_init ();
+    // keep the existing instance's associations alive until its jobs are
+    // detached and the plugin is destroyed
+    if (initialized) {
+        flux_log (h, LOG_ERR, "mf_priority is already loaded");
+        errno = EEXIST;
+        return -1;
+    }
+    if (flux_plugin_aux_set (p,
+                             "mf_priority:initialized",
+                             &initialized,
+                             [] (void *arg) {
+                                 *static_cast<bool *> (arg) = false;
+                             }) < 0)
+        return -1;
+    initialized = true;
+
     // explicitly reset all global state of internal data structures
     users.clear ();
     queues.clear ();
@@ -2380,7 +2400,6 @@ extern "C" int flux_plugin_init (flux_plugin_t *p)
     priority_weights["urgency"] = DEFAULT_URGENCY_WEIGHT;
 
     json_t *config_obj = NULL;
-    flux_t *h = flux_jobtap_get_flux (p);
     std::string errmsg;
     if (flux_plugin_conf_unpack (p, "{s?o}", "config", &config_obj) == 0
         && config_obj) {
