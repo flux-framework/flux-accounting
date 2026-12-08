@@ -28,6 +28,8 @@ extern "C" {
 std::map<int, std::map<std::string, Association>> users;
 // define a test queues map
 std::map<std::string, Queue> queues;
+// define a test map of held Jobs; the held_jobs lists do not own them
+std::map<flux_jobid_t, Job> jobs;
 bool deny_unknown_queues = false;
 
 
@@ -77,10 +79,10 @@ void max_run_jobs_per_association ()
     a->cur_active_jobs = 2;
 
     // add held Job to Association object
-    Job job;
+    Job &job = jobs[1];
     job.id = 1;
     job.add_dep (D_ASSOC_MRJ);
-    a->held_jobs.emplace_back (job);
+    job.hold (a);
 
     ok (a->held_jobs.size () == 1,
         "association has one held job due to per-association "
@@ -110,7 +112,7 @@ void under_max_run_jobs_per_association_true ()
     Association *a = &users[50001]["bank_A"];
     a->cur_run_jobs = 0;
     a->cur_active_jobs = 1;
-    Job held_job = a->held_jobs.front ();
+    Job &held_job = *a->held_jobs.front ();
 
     ok (a->under_max_run_jobs () == true,
         "association is now under max_run_jobs limit");
@@ -126,8 +128,8 @@ void under_max_run_jobs_per_association_true ()
     ok (held_job.deps.size () == 0,
         "held job has no dependencies associated with it");
 
-    // erase held job from association's held_jobs vector
-    a->held_jobs.clear ();
+    // remove held job from association's held_jobs list
+    held_job.unhold ();
     ok (a->held_jobs.size () == 0,
         "association has no more held jobs");
 }
@@ -154,12 +156,12 @@ void max_run_jobs_per_queue_and_per_association ()
     a->queue_usage["gold"].cur_run_jobs = 1; // one running job in gold queue
 
     // add held Job to Association object
-    Job job;
+    Job &job = jobs[2];
     job.id = 2;
     job.queue = "gold";
     job.add_dep (D_ASSOC_MRJ);
     job.add_dep (D_QUEUE_MRJ);
-    a->held_jobs.emplace_back (job);
+    job.hold (a);
 
     ok (a->held_jobs.size () == 1,
         "association has one held job due to max-run-jobs per-association and "
@@ -177,7 +179,7 @@ void max_run_jobs_per_queue_and_per_association ()
 void under_max_run_jobs_per_association_and_per_queue_false ()
 {
     Association *a = &users[50001]["bank_A"];
-    Job held_job = a->held_jobs.front ();
+    Job &held_job = *a->held_jobs.front ();
     ok (a->under_max_run_jobs () == false,
         "association still has a running job");
     ok (a->under_queue_max_run_jobs (held_job.queue, queues) == false,
@@ -195,7 +197,7 @@ void under_max_run_jobs_per_association_and_per_queue_true ()
     a->cur_run_jobs = 0;
     a->cur_active_jobs = 1;
     a->queue_usage["gold"].cur_run_jobs = 0;
-    Job held_job = a->held_jobs.front ();
+    Job &held_job = *a->held_jobs.front ();
 
     ok (a->under_max_run_jobs () == true,
         "association is now under max-run-jobs per-association limit");
@@ -215,8 +217,8 @@ void under_max_run_jobs_per_association_and_per_queue_true ()
     ok (held_job.deps.size () == 0,
         "held job has no dependencies associated with it");
 
-    // erase held job from association's held_jobs vector
-    a->held_jobs.clear ();
+    // remove held job from association's held_jobs list
+    held_job.unhold ();
     ok (a->held_jobs.size () == 0,
         "association has no more held jobs");
 }
@@ -245,11 +247,11 @@ void max_run_jobs_per_queue ()
     a->queue_usage["gold"].cur_run_jobs = 1;
 
     // add held Job to Association object
-    Job job;
+    Job &job = jobs[3];
     job.id = 3;
     job.queue = "gold";
     job.add_dep (D_QUEUE_MRJ);
-    a->held_jobs.emplace_back (job);
+    job.hold (a);
 
     ok (a->held_jobs.size () == 1,
         "second job gets held due to max-run-jobs per-queue limit");
@@ -263,7 +265,7 @@ void max_run_jobs_per_queue ()
 void under_max_run_jobs_per_queue_false ()
 {
     Association *a = &users[50001]["bank_A"];
-    Job held_job = a->held_jobs.front ();
+    Job &held_job = *a->held_jobs.front ();
 
     ok (a->under_queue_max_run_jobs (held_job.queue, queues) == false,
         "association still has a running job in gold queue");
@@ -279,7 +281,7 @@ void under_max_run_jobs_per_queue_true ()
     a->cur_run_jobs = 0;
     a->cur_active_jobs = 1;
     a->queue_usage["gold"].cur_run_jobs = 0;
-    Job held_job = a->held_jobs.front ();
+    Job &held_job = *a->held_jobs.front ();
 
     ok (a->under_max_run_jobs () == true,
         "association now under max-run-jobs per-association limit");
@@ -298,8 +300,8 @@ void under_max_run_jobs_per_queue_true ()
     ok (held_job.deps.size () == 0,
         "held job has no dependencies associated with it");
 
-    // erase held job from association's held_jobs vector
-    a->held_jobs.clear ();
+    // remove held job from association's held_jobs list
+    held_job.unhold ();
     ok (a->held_jobs.size () == 0,
         "association has no more held jobs");
 }
@@ -331,12 +333,12 @@ void max_resources_per_association ()
     a->cur_cores = 2;
 
     // add held Job to Association object
-    Job job;
+    Job &job = jobs[4];
     job.id = 4;
     job.resources["core"] = 1;
     job.resources["node"] = 1;
     job.add_dep (D_ASSOC_MRES);
-    a->held_jobs.emplace_back (job);
+    job.hold (a);
 
     ok (a->held_jobs.size () == 1,
         "second job gets held due to max-resources per-association limit");
@@ -351,7 +353,7 @@ void max_resources_per_association ()
 void under_max_resources_per_association_false ()
 {
     Association *a = &users[50001]["bank_A"];
-    Job held_job = a->held_jobs.front ();
+    Job &held_job = *a->held_jobs.front ();
 
     ok (a->under_max_resources (held_job) == false,
         "association is still at max resources");
@@ -368,7 +370,7 @@ void under_max_resources_per_association_true ()
     a->cur_active_jobs = 1;
     a->cur_nodes = 0;
     a->cur_cores = 0;
-    Job held_job = a->held_jobs.front ();
+    Job &held_job = *a->held_jobs.front ();
 
     ok (held_job.nnodes () == 1, "held job is requesting one node");
     ok (held_job.ncores () == 1, "held job is requesting one core");
@@ -394,8 +396,8 @@ void under_max_resources_per_association_true ()
     ok (held_job.deps.size () == 0,
         "held job has no dependencies associated with it");
 
-    // erase held job from association's held_jobs vector
-    a->held_jobs.clear ();
+    // remove held job from association's held_jobs list
+    held_job.unhold ();
     ok (a->held_jobs.size () == 0,
         "association has no more held jobs");
 }
@@ -427,12 +429,12 @@ void max_resources_per_association_partial ()
     a->cur_cores = 2;
 
     // add held Job to Association object
-    Job job;
+    Job &job = jobs[5];
     job.id = 5;
     job.resources["core"] = 4;
     job.resources["node"] = 1;
     job.add_dep (D_ASSOC_MRES);
-    a->held_jobs.emplace_back (job);
+    job.hold (a);
 
     ok (a->held_jobs.size () == 1,
         "second job gets held due to max-resources per-association limit");
@@ -447,7 +449,7 @@ void max_resources_per_association_partial ()
 void under_max_resources_per_association_partial_false ()
 {
     Association *a = &users[50001]["bank_A"];
-    Job held_job = a->held_jobs.front ();
+    Job &held_job = *a->held_jobs.front ();
 
     ok (a->under_max_resources (held_job) == false,
         "association is still at max resources");
@@ -464,7 +466,7 @@ void under_max_resources_per_association_partial_true ()
     a->cur_active_jobs = 1;
     a->cur_nodes = 0;
     a->cur_cores = 0;
-    Job held_job = a->held_jobs.front ();
+    Job &held_job = *a->held_jobs.front ();
 
     ok (held_job.nnodes () == 1, "held job is requesting one node");
     ok (held_job.ncores () == 4, "held job is requesting four cores");
@@ -490,8 +492,8 @@ void under_max_resources_per_association_partial_true ()
     ok (held_job.deps.size () == 0,
         "held job has no dependencies associated with it");
 
-    // erase held job from association's held_jobs vector
-    a->held_jobs.clear ();
+    // remove held job from association's held_jobs list
+    held_job.unhold ();
     ok (a->held_jobs.size () == 0,
         "association has no more held jobs");
 }

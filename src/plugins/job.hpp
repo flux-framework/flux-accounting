@@ -99,6 +99,16 @@ public:
     // remove a job dependency from a job's list of dependencies
     void remove_dep (const std::string &dep);
 
+    // add this job to, remove it from, or move it between associations'
+    // lists of held jobs
+    bool hold (Association *assoc);
+    bool unhold ();
+    bool move_hold (Association *assoc);
+    // return whether this job is in an association's list of held jobs
+    bool is_held () const { return m_held_assoc != nullptr; }
+    // return the association holding this job, or nullptr
+    const Association *held_assoc () const { return m_held_assoc; }
+
 private:
     // move only SCHED usage; callers use move_usage () so that active usage
     // always moves with it
@@ -107,6 +117,9 @@ private:
     SchedCharge sched_charge;
     // owned by the aux Job; copies must not be charged or released
     Association *m_active_assoc = nullptr;
+    // the association whose held_jobs list points at this job; only the
+    // aux Job is held, and it must be unheld before it is freed
+    Association *m_held_assoc = nullptr;
 };
 
 #endif // JOB_H

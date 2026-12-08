@@ -95,8 +95,8 @@ json_t* Association::to_json () const
     if (!hj_json)
         goto error;
 
-    for (const auto &entry : held_jobs) {
-        const Job &job = entry;
+    for (const Job *entry : held_jobs) {
+        const Job &job = *entry;
         job_json = json_pack ("{s:i, s:i, s:s, s:o}",
                               "nnodes", job.nnodes (),
                               "ncores", job.ncores (),
@@ -121,7 +121,7 @@ json_t* Association::to_json () const
 
         // use job id (flux_jobid_t) as string key
         char keybuf[32];
-        snprintf (keybuf, sizeof(keybuf), "%ld", entry.id);
+        snprintf (keybuf, sizeof(keybuf), "%ld", job.id);
         if (json_object_set_new (hj_json, keybuf, job_json) < 0)
             goto error;
     }
