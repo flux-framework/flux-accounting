@@ -28,6 +28,8 @@ extern "C" {
 std::map<int, std::map<std::string, Association>> users;
 // define a test queues map
 std::map<std::string, Queue> queues;
+// define a test map of held Jobs; the held_jobs lists do not own them
+std::map<flux_jobid_t, Job> jobs;
 bool deny_unknown_queues = false;
 
 
@@ -99,12 +101,12 @@ void association_under_queue_max_sched_nodes_limit_false ()
 
     // assume Job object above is still running; create a Job object that is
     // also under the "bronze" queue (so it will have a dependency added to it)
-    Job job;
+    Job &job = jobs[2];
     job.id = 2;
     job.resources["node"] = 1;
     job.queue = "bronze";
     job.add_dep (D_QUEUE_MSN);
-    a->held_jobs.emplace_back (job);
+    job.hold (a);
 
     ok (a->held_jobs.size () == 1,
         "association has one held job due to per-queue max_sched_nodes limit");
@@ -127,7 +129,7 @@ void association_release_held_sched_node_job_true ()
     a->queue_usage["bronze"].cur_run_jobs = 0;
     a->queue_usage["bronze"].cur_nodes = 0;
     a->queue_usage["bronze"].cur_sched_nodes = 0;
-    Job held_job = a->held_jobs.front ();
+    Job &held_job = *a->held_jobs.front ();
 
     ok (a->under_queue_max_sched_nodes (held_job, "bronze", queues) == true,
         "association is now under queue's max_sched_nodes limit");
@@ -136,8 +138,8 @@ void association_release_held_sched_node_job_true ()
     ok (held_job.deps.size () == 0,
         "held job no longer has any dependencies added to it");
 
-    // erase held job from association's held_jobs vector
-    a->held_jobs.clear ();
+    // remove held job from association's held_jobs list
+    held_job.unhold ();
     ok (a->held_jobs.size () == 0,
         "association has no more held jobs");
 }

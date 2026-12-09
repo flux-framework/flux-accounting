@@ -243,7 +243,12 @@ test_under_flux() {
         flags="${flags} --root=$root"
     fi
 
-    if test -n "$FLUX_TEST_VALGRIND" ; then
+    # CI may select a space-separated list of test filenames for Valgrind.
+    local valgrind_enabled="${FLUX_TEST_VALGRIND:-}"
+    case " ${FLUX_TEST_VALGRIND_TESTS:-} " in
+        *" ${SHARNESS_TEST_FILE##*/} "*) valgrind_enabled=1 ;;
+    esac
+    if test -n "$valgrind_enabled" ; then
         VALGRIND_SUPPRESSIONS=${SHARNESS_TEST_SRCDIR}/valgrind/valgrind.supp
         valgrind="--wrap=libtool,e"
         valgrind="$valgrind,valgrind,--leak-check=full"

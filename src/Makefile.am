@@ -57,7 +57,8 @@ TESTS = \
 	queue_limits_test05.t \
 	jj_test06.t \
 	priority_test07.t \
-	job_usage_test08.t
+	job_usage_test08.t \
+	held_jobs_test09.t
 check_PROGRAMS = $(TESTS)
 
 TEST_EXTENSIONS = .t
@@ -134,6 +135,17 @@ job_usage_test08_t_SOURCES = \
 	plugins/jj.cpp
 job_usage_test08_t_CXXFLAGS = $(AM_CXXFLAGS) -I$(top_srcdir) $(JANSSON_CFLAGS)
 job_usage_test08_t_LDADD = \
+	common/libtap/libtap.la \
+	$(JANSSON_LIBS)
+
+held_jobs_test09_t_SOURCES = \
+	plugins/test/held_jobs_test09.cpp \
+	plugins/job.cpp \
+	plugins/job.hpp \
+	plugins/accounting.hpp \
+	plugins/jj.cpp
+held_jobs_test09_t_CXXFLAGS = $(AM_CXXFLAGS) -I$(top_srcdir) $(JANSSON_CFLAGS)
+held_jobs_test09_t_LDADD = \
 	common/libtap/libtap.la \
 	$(JANSSON_LIBS)
 

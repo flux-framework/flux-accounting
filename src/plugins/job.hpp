@@ -55,6 +55,11 @@ public:
 
     // constructor
     Job () = default;
+    // a Job records its charges and held-job membership as pointers to
+    // associations, so a copy would double-count them; Jobs cannot be copied
+    // or moved (declaring the copy operations suppresses the move operations)
+    Job (const Job &) = delete;
+    Job &operator= (const Job &) = delete;
 
     // methods
     // count the resources requested for a job
@@ -99,14 +104,27 @@ public:
     // remove a job dependency from a job's list of dependencies
     void remove_dep (const std::string &dep);
 
+    // add this job to, remove it from, or move it between associations'
+    // lists of held jobs
+    bool hold (Association *assoc);
+    bool unhold ();
+    bool move_hold (Association *assoc);
+    // return whether this job is in an association's list of held jobs
+    bool is_held () const { return m_held_assoc != nullptr; }
+    // return the association holding this job, or nullptr
+    const Association *held_assoc () const { return m_held_assoc; }
+
 private:
     // move only SCHED usage; callers use move_usage () so that active usage
     // always moves with it
     bool move_sched (Association *assoc, const std::string &queue);
 
     SchedCharge sched_charge;
-    // owned by the aux Job; copies must not be charged or released
+    // the association holding this job's active charge
     Association *m_active_assoc = nullptr;
+    // the association whose held_jobs list points at this job; only the
+    // aux Job is held, and it must be unheld before it is freed
+    Association *m_held_assoc = nullptr;
 };
 
 #endif // JOB_H
