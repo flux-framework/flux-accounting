@@ -24,6 +24,15 @@ static int cancel_cb (flux_plugin_t *p,
                       flux_plugin_arg_t *args,
                       void *arg)
 {
+    flux_jobid_t target = FLUX_JOBID_ANY;
+    flux_jobid_t id;
+
+    if (flux_plugin_conf_unpack (p, "{s?I}", "id", &target) < 0
+        || flux_plugin_arg_unpack (args, FLUX_PLUGIN_ARG_IN, "{s:I}",
+                                   "id", &id) < 0)
+        return -1;
+    if (target != FLUX_JOBID_ANY && target != id)
+        return 0;
     return flux_jobtap_raise_exception (p,
                                         FLUX_JOBTAP_CURRENT_JOB,
                                         "cancel-on-event",

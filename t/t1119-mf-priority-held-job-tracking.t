@@ -8,6 +8,7 @@ mkdir -p config
 
 MULTI_FACTOR_PRIORITY=${FLUX_BUILD_DIR}/src/plugins/.libs/mf_priority.so
 CANCEL_ON_EVENT=${FLUX_BUILD_DIR}/t/.libs/cancel-on-event.so
+HOLD_CLEANUP=${FLUX_BUILD_DIR}/t/.libs/hold-cleanup.so
 SUBMIT_AS=${SHARNESS_TEST_SRCDIR}/scripts/submit_as.py
 DB=$(pwd)/FluxAccountingTest.db
 
@@ -201,37 +202,153 @@ test_expect_success 'plugin is in clean state after cleanup' '
 	mf_priority_quiescent
 '
 
-test_expect_success 'set two limits that will hold a job in bank A' '
-	flux account edit-user user1 --bank=A --max-running-jobs=1 &&
-	flux account-priority-update -p ${DB} &&
-	flux jobtap load "${CANCEL_ON_EVENT}" topic=job.event.dependency-remove
-'
+# Hold two equal-priority jobs behind the last running job. Canceling the
+# first candidate in DEPEND cannot start a nested sweep to release the second.
+# With "cleanup" as the first argument, an epilog keeps the first candidate in
+# CLEANUP until the second is allocated; otherwise it goes straight to
+# INACTIVE.
+check_release_after_cancel() {
+	local mode=$1 blocker first second target job dep
 
-test_expect_success 'job6 is held by both limits while job5 runs' '
-	job5=$(flux python ${SUBMIT_AS} 50001 -N1 sleep inf) &&
-	flux job wait-event -t 5 ${job5} alloc &&
-	job6=$(flux python ${SUBMIT_AS} 50001 -N1 sleep inf) &&
-	flux job wait-event -t 5 \
-		--match-context=description=max-running-jobs-user-limit \
-		${job6} dependency-add &&
-	flux job wait-event -t 5 \
-		--match-context=description=max-resources-user-limit \
-		${job6} dependency-add
-'
-
-# Run with FLUX_TEST_VALGRIND=1 to detect use of the freed job record
-test_expect_success 'sweep handles job6 becoming inactive on the first removal' '
-	flux cancel ${job5} &&
-	flux job wait-event -t 5 ${job6} clean &&
-	flux job eventlog -f json ${job6} >job6.json &&
-	jq -es "[
-		.[] | select(.name == \"dependency-remove\") | .context.description
-	] == [\"max-running-jobs-user-limit\"]" <job6.json &&
-	flux job wait-event -t 5 \
-		--match-context=type=cancel-on-event \
-		${job6} exception &&
+	shift &&
+	blocker=$(flux python "${SUBMIT_AS}" 50001 -N1 sleep inf) &&
+	flux job wait-event -t 5 "${blocker}" alloc &&
+	first=$(flux python "${SUBMIT_AS}" 50001 -N1 sleep inf) &&
+	second=$(flux python "${SUBMIT_AS}" 50001 -N1 sleep inf) &&
+	for job in "${first}" "${second}"; do
+		for dep in "$@"; do
+			flux job wait-event -t 5 --match-context=description="${dep}" \
+				"${job}" dependency-add || return 1
+		done
+	done &&
+	target=$(flux job id -t dec "${first}") &&
+	flux jobtap load "${CANCEL_ON_EVENT}" topic=job.event.dependency-remove \
+		id="${target}" &&
+	if test "${mode}" = cleanup; then
+		flux jobtap load "${HOLD_CLEANUP}" id="${target}"
+	fi &&
+	flux cancel "${blocker}" &&
+	flux job wait-event -t 5 --match-context=type=cancel-on-event \
+		"${first}" exception &&
+	if test "${mode}" = cleanup; then
+		flux job wait-event -t 5 "${first}" epilog-start
+	else
+		flux job wait-event -t 5 "${first}" clean
+	fi &&
+	flux job eventlog -f json "${first}" >first.json &&
+	jq -es --arg dep "$1" \
+		'[.[] | select(.name == "dependency-remove") | .context.description]
+		 == [$dep]' first.json &&
+	for dep in "$@"; do
+		flux job wait-event -t 5 --match-context=description="${dep}" \
+			"${second}" dependency-remove || return 1
+	done &&
+	flux job wait-event -t 5 "${second}" alloc &&
+	if test "${mode}" = cleanup; then
+		flux job eventlog -f json "${first}" >first.json &&
+		jq -es 'all(.[]; .name != "clean")' first.json &&
+		flux python -c "import flux; flux.Flux().rpc(
+			\"job-manager.hold-cleanup.release\",
+			{\"id\": ${target}}).get()" &&
+		flux job wait-event -t 5 "${first}" clean &&
+		flux jobtap remove hold-cleanup.so
+	fi &&
+	flux cancel "${second}" &&
+	flux job wait-event -t 5 "${second}" clean &&
 	mf_priority_quiescent &&
 	flux jobtap remove cancel-on-event.so
+}
+
+# Run with FLUX_TEST_VALGRIND=1 to detect use of the freed job record
+test_expect_success 'sweep continues after cancellation on the first of two removals' '
+	flux account edit-user user1 --bank=A --max-running-jobs=1 &&
+	flux account-priority-update -p ${DB} &&
+	check_release_after_cancel inactive \
+		max-running-jobs-user-limit max-resources-user-limit
+'
+
+test_expect_success 'sweep continues past a job held in CLEANUP after the first of two removals' '
+	check_release_after_cancel cleanup \
+		max-running-jobs-user-limit max-resources-user-limit
+'
+
+# raise only the running jobs limit while the blocker still uses the node
+test_expect_success 'a canceled job with a remaining dependency is unheld in CLEANUP' '
+	blocker=$(flux python "${SUBMIT_AS}" 50001 -N1 sleep inf) &&
+	flux job wait-event -t 5 "${blocker}" alloc &&
+	partial=$(flux python "${SUBMIT_AS}" 50001 -N1 sleep inf) &&
+	for dep in max-running-jobs-user-limit max-resources-user-limit; do
+		flux job wait-event -t 5 --match-context=description="${dep}" \
+			"${partial}" dependency-add || return 1
+	done &&
+	target=$(flux job id -t dec "${partial}") &&
+	flux jobtap load "${CANCEL_ON_EVENT}" topic=job.event.dependency-remove \
+		id="${target}" &&
+	flux jobtap load "${HOLD_CLEANUP}" id="${target}" &&
+	flux account edit-user user1 --bank=A --max-running-jobs=2 &&
+	flux account-priority-update -p ${DB} &&
+	flux job wait-event -t 5 --match-context=type=cancel-on-event \
+		"${partial}" exception &&
+	flux job wait-event -t 5 "${partial}" epilog-start &&
+	test "$(flux jobs -no {state} "${partial}")" = CLEANUP &&
+	flux jobtap query mf_priority.so >query.json &&
+	jq -e --arg bank A "${HELD} | length == 0" <query.json &&
+	flux python -c "import flux; flux.Flux().rpc(
+		\"job-manager.hold-cleanup.release\", {\"id\": ${target}}).get()" &&
+	flux job wait-event -t 5 "${partial}" clean &&
+	flux jobtap remove hold-cleanup.so &&
+	flux jobtap remove cancel-on-event.so &&
+	flux cancel "${blocker}" &&
+	flux job wait-event -t 5 "${blocker}" clean &&
+	mf_priority_quiescent
+'
+
+test_expect_success 'cancellation on the final removal leaves room for the next job' '
+	flux account edit-user user1 --bank=A --max-running-jobs=1 --max-nodes=2 &&
+	flux account-priority-update -p ${DB} &&
+	check_release_after_cancel inactive max-running-jobs-user-limit
+'
+
+test_expect_success 'a job held in CLEANUP after its final removal leaves room for the next job' '
+	check_release_after_cancel cleanup max-running-jobs-user-limit
+'
+
+# Move the first candidate to SCHED without updating the held list. The
+# accounting removal will then fail when the blocker exits. Keep the failed
+# candidate in CLEANUP so its INACTIVE callback cannot start another sweep.
+test_expect_success 'sweep releases the next candidate after a live job fails release' '
+	dep=max-running-jobs-user-limit &&
+	blocker=$(flux python "${SUBMIT_AS}" 50001 -N1 sleep inf) &&
+	flux job wait-event -t 5 "${blocker}" alloc &&
+	flux queue stop &&
+	first=$(flux python "${SUBMIT_AS}" 50001 -N1 sleep inf) &&
+	second=$(flux python "${SUBMIT_AS}" 50001 -N1 sleep inf) &&
+	for job in "${first}" "${second}"; do
+		flux job wait-event -t 5 --match-context=description="${dep}" \
+			"${job}" dependency-add || return 1
+	done &&
+	target=$(flux job id -t dec "${first}") &&
+	flux jobtap load "${HOLD_CLEANUP}" id="${target}" &&
+	flux python -c "import flux; flux.Flux().rpc(
+		\"job-manager.hold-cleanup.remove-dependency\",
+		{\"description\": \"${dep}\"}).get()" &&
+	flux job wait-event -t 5 "${first}" priority &&
+	flux cancel "${blocker}" &&
+	flux job wait-event -t 5 --match-context=type=mf_priority \
+		"${first}" exception &&
+	flux job wait-event -t 5 "${first}" epilog-start &&
+	flux job wait-event -t 5 --match-context=description="${dep}" \
+		"${second}" dependency-remove &&
+	test "$(flux jobs -no {state} "${first}")" = CLEANUP &&
+	flux python -c "import flux; flux.Flux().rpc(
+		\"job-manager.hold-cleanup.release\", {\"id\": ${target}}).get()" &&
+	flux job wait-event -t 5 "${first}" clean &&
+	flux jobtap remove hold-cleanup.so &&
+	flux queue start &&
+	flux job wait-event -t 5 "${second}" alloc &&
+	flux cancel "${second}" &&
+	flux job wait-event -t 5 "${second}" clean &&
+	mf_priority_quiescent
 '
 
 test_expect_success 'job7 takes the only SCHED slot in bank A' '
