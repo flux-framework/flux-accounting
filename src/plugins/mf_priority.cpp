@@ -61,12 +61,11 @@ static priority_estimate_ctx_t priority_estimate_ctx = {
 };
 
 // Outcome of checking a single held job against its flux-accounting limits.
-// This is a tri-state, not a success/failure rc: only RELEASE_ERROR is a
-// failure; a job legitimately staying held is a normal result.
 enum release_result {
-    RELEASE_ERROR = -1, // a dependency removal failed; exception already raised
+    RELEASE_ERROR = -1, // release failed for a live job
     RELEASE_HELD  = 0,  // job still holds a dependency; leave it held
     RELEASE_DONE  = 1,  // job has no dependencies left; already unheld
+    RELEASE_GONE  = 2,  // job entered CLEANUP or INACTIVE during release
 };
 
 // Speculative counters for one association's usage of one queue.
@@ -330,6 +329,35 @@ static int decrement_resources (Association *b,
 }
 
 
+static int lookup_job_state (flux_plugin_t *p, flux_jobid_t id)
+{
+    flux_plugin_arg_t *info = flux_jobtap_job_lookup (p, id);
+    int state;
+
+    if (!info)
+        return -1;
+    int rc = flux_plugin_arg_unpack (info, FLUX_PLUGIN_ARG_IN,
+                                     "{s:i}", "state", &state);
+    flux_plugin_arg_destroy (info);
+    if (rc < 0) {
+        errno = EPROTO;
+        return -1;
+    }
+    return state;
+}
+
+
+// Skip the release pass's speculative reservations for jobs in CLEANUP or
+// INACTIVE. If a job was charged in sched_cb () and canceled before allocation,
+// its SCHED charge counts against the limits until inactive_cb () frees it and
+// checks for held jobs to release.
+static bool job_is_ending (int state)
+{
+    return state == FLUX_JOB_STATE_CLEANUP
+           || state == FLUX_JOB_STATE_INACTIVE;
+}
+
+
 /*
  * Run the per-limit release checks for a single held job of association b.
  * Check each flux-accounting limit individually to 1) ensure that the
@@ -339,11 +367,9 @@ static int decrement_resources (Association *b,
  *
  * Return RELEASE_DONE if the job ends up with no flux-accounting dependencies
  * and is released, RELEASE_HELD if it still holds at least one dependency,
- * or RELEASE_ERROR on error. On RELEASE_DONE and RELEASE_ERROR, the job has
- * already been removed from its association's held_jobs list and may have
- * been freed (an exception, raised by this function on error or by another
- * plugin during the release, can make the job inactive), so the caller must
- * not touch it afterward.
+ * RELEASE_GONE if it entered CLEANUP or INACTIVE during removal, or
+ * RELEASE_ERROR if a live job encountered an error. A removal callback may
+ * free the job, so the caller must not touch it afterward.
  *
  * A held job may carry more than one flux-accounting dependency, and it is
  * only truly released to SCHED state once *all* of them are removed. We must
@@ -361,6 +387,7 @@ static release_result try_release_held_job (flux_plugin_t *p,
 {
     std::string dependency = "";
     flux_jobid_t held_job_id = 0;
+    int saved_errno;
     AssocQueueCounters &qc = counters.assoc_queue[b][held_job.queue];
     // the flux-accounting dependencies this job is under the limit for, and
     // so can have removed
@@ -451,6 +478,7 @@ static release_result try_release_held_job (flux_plugin_t *p,
 
     for (const char *dep : to_remove) {
         if (flux_jobtap_dependency_remove (p, held_job_id, dep) < 0) {
+            saved_errno = errno;
             dependency = dep;
             goto error;
         }
@@ -461,15 +489,14 @@ static release_result try_release_held_job (flux_plugin_t *p,
         // check the state to see if it has any other dependencies, and if
         // so, use a speculative counter as to not wrongly release more
         // jobs than are eligible
-        flux_plugin_arg_t *job_info = flux_jobtap_job_lookup (p, held_job_id);
-        int state = FLUX_JOB_STATE_SCHED;
-        if (job_info == NULL
-            || flux_plugin_arg_unpack (job_info,
-                                       FLUX_PLUGIN_ARG_IN,
-                                       "{s:i}",
-                                       "state", &state) < 0) {
-            if (job_info)
-                flux_plugin_arg_destroy (job_info);
+        int state = lookup_job_state (p, held_job_id);
+        if (job_is_ending (state))
+            return RELEASE_GONE;
+        if (state < 0) {
+            saved_errno = errno;
+            if (!flux_jobtap_job_aux_get (p, held_job_id,
+                                          "mf_priority:job_info"))
+                return RELEASE_GONE;
             flux_jobtap_raise_exception (p,
                                          held_job_id,
                                          "mf_priority",
@@ -477,9 +504,9 @@ static release_result try_release_held_job (flux_plugin_t *p,
                                          "check_and_release_held_jobs: failed "
                                          "to lookup state for job %ju",
                                          held_job_id);
+            errno = saved_errno;
             return RELEASE_ERROR;
         }
-        flux_plugin_arg_destroy (job_info);
         if (state != FLUX_JOB_STATE_SCHED) {
             // the job is not actually in SCHED state, so use a speculative
             // counter
@@ -497,6 +524,20 @@ static release_result try_release_held_job (flux_plugin_t *p,
         // the job was released and already removed from held_jobs
         return RELEASE_DONE;
     }
+    if (!to_remove.empty ()) {
+        // A successful removal can cancel a job that still has dependencies.
+        // Look up its aux Job again since the callback may have freed it.
+        Job *j = static_cast<Job *> (flux_jobtap_job_aux_get (
+                                                    p,
+                                                    held_job_id,
+                                                    "mf_priority:job_info"));
+        if (!j)
+            return RELEASE_GONE;
+        if (job_is_ending (lookup_job_state (p, held_job_id))) {
+            j->unhold ();
+            return RELEASE_GONE;
+        }
+    }
     // the job did not meet all requirements to be released; leave it held
     // without reserving any headroom on its behalf, since it is not actually
     // entering SCHED state
@@ -508,8 +549,11 @@ error:
                                                     p,
                                                     held_job_id,
                                                     "mf_priority:job_info"));
-    if (j)
-        j->unhold ();
+    if (!j)
+        return RELEASE_GONE;
+    j->unhold ();
+    if (job_is_ending (lookup_job_state (p, held_job_id)))
+        return RELEASE_GONE;
     flux_jobtap_raise_exception (p,
                                  held_job_id,
                                  "mf_priority",
@@ -518,6 +562,7 @@ error:
                                  "remove %s dependency from job %ju",
                                  dependency.c_str (),
                                  held_job_id);
+    errno = saved_errno;
     return RELEASE_ERROR;
 }
 
@@ -548,12 +593,15 @@ static void gather_held_jobs (Association *b, held_job_candidates_t &candidates)
  * trigger callbacks that release or destroy other candidates before this
  * pass reaches them. Look up each job by ID and verify it is still held by
  * the association it was scored for.
+ *
+ * Return the first release error after checking all candidates.
  */
 static int release_held_jobs_ordered (
                 flux_plugin_t *p,
                 const held_job_candidates_t &candidates)
 {
     ReleaseCounters counters;
+    int release_errno = 0;
 
     // compute each candidate's effective priority
     struct scored { Association *b; flux_jobid_t id; int64_t prio; };
@@ -598,10 +646,15 @@ static int release_held_jobs_ordered (
 
         // a released or failed job was already unheld and may have been
         // freed, so don't touch held_job after this call
-        if (try_release_held_job (p, b, *held_job, counters) == RELEASE_ERROR)
-            return -1;
+        if (try_release_held_job (p, b, *held_job, counters) == RELEASE_ERROR
+            && release_errno == 0)
+            release_errno = errno;
     }
 
+    if (release_errno != 0) {
+        errno = release_errno;
+        return -1;
+    }
     return 0;
 }
 
