@@ -83,6 +83,14 @@ def reactivate_bank(conn, cur, bank, parent_bank):
     conn.commit()
 
 
+def _require_no_associations(cur, bank):
+    cur.execute("SELECT 1 FROM association_table WHERE bank=? LIMIT 1", (bank,))
+    if cur.fetchone() is not None:
+        raise ValueError(
+            "banks cannot be added to a bank that currently has associations in it"
+        )
+
+
 ###############################################################
 #                                                             #
 #                   Subcommand Functions                      #
@@ -225,14 +233,7 @@ def add_bank(
     except ValueError as bad_parent_bank:
         raise ValueError(f"parent bank {bad_parent_bank} not found in bank table")
 
-    # check that there exist no associations currently under the parent bank
-    cur.execute("SELECT * FROM association_table WHERE bank=?", (parent_bank,))
-    associations = cur.fetchall()
-    if len(associations) > 0:
-        # there is at least one association already under the parent bank; raise an error
-        raise ValueError(
-            "banks cannot be added to a bank that currently has associations in it"
-        )
+    _require_no_associations(cur, parent_bank)
 
     # check if bank already exists and is active in bank_table; if so, raise
     # a sqlite3.IntegrityError
@@ -396,23 +397,24 @@ def edit_bank(
     params = locals()
     if ignore_older_than is not None:
         params["ignore_older_than"] = int(util.parse_timestamp(ignore_older_than))
+    if parent_bank is not None:
+        try:
+            validate_parent_bank(cur, parent_bank)
+        except ValueError as bad_parent_bank:
+            raise ValueError(f"parent bank {bad_parent_bank} not found in bank table")
+        except sqlite3.OperationalError as exc:
+            raise sqlite3.OperationalError(exc)
+        _require_no_associations(cur, parent_bank)
+
     editable_fields = [
         "shares",
         "parent_bank",
         "priority",
         "ignore_older_than",
     ]
+
     for field in editable_fields:
         if params[field] is not None:
-            if field == "parent_bank":
-                try:
-                    validate_parent_bank(cur, params[field])
-                except ValueError as bad_parent_bank:
-                    raise ValueError(
-                        f"parent bank {bad_parent_bank} not found in bank table"
-                    )
-                except sqlite3.OperationalError as exc:
-                    raise sqlite3.OperationalError(exc)
             if field == "shares":
                 if int(shares) <= 0:
                     raise ValueError("new shares amount must be > 0")
