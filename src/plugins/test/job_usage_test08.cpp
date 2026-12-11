@@ -329,6 +329,66 @@ static void test_move_allocation_failures ()
 }
 
 
+// Walk the allocations of a held job's move, including the reservation in the
+// destination's list of held jobs. Each failed attempt must leave the job held
+// under its original association.
+static void test_held_move_allocation_failures ()
+{
+    const std::string queue (128, 'q');
+    bool reached_success = false;
+    int failures = 0;
+
+    for (int fail_after = 0; fail_after < 32; fail_after++) {
+        Association first = {};
+        Association second = {};
+        Job job;
+        init_job (job);
+        job.queue = "batch";
+        job.charge_active (&first);
+        job.hold (&first);
+        Job::move_t move (job);
+        alloc_failed = false;
+        alloc_fail_after = fail_after;
+        int rc = move.prepare (&second, queue);
+        if (rc == 0)
+            rc = move.commit () ? 1 : 0;
+        int saved_errno = errno;
+        alloc_fail_after = -1;
+        if (alloc_failed) {
+            failures++;
+            ok (rc == -1 && saved_errno == ENOMEM,
+                "held allocation %d failure is reported", fail_after);
+            ok (job.queue == "batch" && job.held_assoc () == &first
+                && first.held_jobs.size () == 1
+                && first.held_jobs.front () == &job
+                && second.held_jobs.empty ()
+                && job.active_assoc () == &first
+                && first.cur_active_jobs == 1 && empty_usage (second),
+                "held allocation %d failure preserves held membership",
+                fail_after);
+        } else {
+            ok (rc == 0 && job.queue == queue
+                && job.held_assoc () == &second
+                && first.held_jobs.empty ()
+                && second.held_jobs.size () == 1
+                && second.held_jobs.front () == &job
+                && job.active_assoc () == &second,
+                "held move succeeds once all preparation allocations succeed");
+            reached_success = true;
+        }
+        job.unhold ();
+        job.release_active ();
+        ok (first.held_jobs.empty () && second.held_jobs.empty ()
+            && empty_usage (first) && empty_usage (second),
+            "held allocation attempt %d leaves balanced cleanup", fail_after);
+        if (reached_success)
+            break;
+    }
+    ok (failures > 0 && reached_success,
+        "held allocation coverage reaches both failure and success");
+}
+
+
 int main (int argc, char *argv[])
 {
     plan (NO_PLAN);
@@ -340,6 +400,7 @@ int main (int argc, char *argv[])
     test_discard_prepared_move ();
     test_prepared_commit ();
     test_move_allocation_failures ();
+    test_held_move_allocation_failures ();
     done_testing ();
     return 0;
 }
