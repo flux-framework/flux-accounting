@@ -644,4 +644,36 @@ test_expect_success 'failed late attachment releases DNE usage' '
 	flux jobtap remove mf-priority-update-fail.so
 '
 
+test_expect_success 'placeholder attachment failure rejects submission' '
+	flux jobtap load ${TRANSFER_FAIL} fail-bank-info=placeholder \
+		"config=$(cat queue-unlimited.json)" &&
+	test_must_fail flux submit --bank=test_bank sleep inf 2>submit.err &&
+	grep "failed to attach placeholder association" submit.err &&
+	flux jobtap query mf-priority-update-fail.so >query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == ${userid}) |
+		.banks[] | select(.bank_name == \"DNE\") |
+		.cur_active_jobs == 0 and .cur_sched_jobs == 0" query.json &&
+	flux jobtap remove mf-priority-update-fail.so
+'
+
+test_expect_success 'placeholder attachment failure fails a replayed job' '
+	flux jobtap load ${MULTI_FACTOR_PRIORITY} \
+		"config=$(cat config-one-bank.json)" &&
+	jobfail=$(flux submit --bank=test_bank sleep inf) &&
+	flux job wait-event -t 15 ${jobfail} priority &&
+	flux jobtap remove mf_priority.so &&
+	flux jobtap load ${TRANSFER_FAIL} fail-bank-info=placeholder \
+		"config=$(cat queue-unlimited.json)" &&
+	flux job wait-event -t 15 --match-context=type=mf_priority \
+		${jobfail} exception >exception.out &&
+	grep "job.new: failed to attach placeholder association" exception.out &&
+	flux job wait-event -t 15 ${jobfail} clean &&
+	flux jobtap query mf-priority-update-fail.so >query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == ${userid}) |
+		.banks[] | select(.bank_name == \"DNE\") |
+		.cur_active_jobs == 0 and .cur_sched_jobs == 0" query.json &&
+	flux jobtap remove mf-priority-update-fail.so &&
+	flux queue start
+'
+
 test_done
