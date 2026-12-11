@@ -115,6 +115,15 @@ test_expect_success 'try to edit a field in a bank account with a bad value' '
 	grep "new shares amount must be > 0" bad_edited_value.out
 '
 
+test_expect_success 'reject moving a bank under a bank with users' '
+	test_must_fail flux account edit-bank B --parent-bank=A --shares=99 \
+		> invalid_bank_parent.out 2>&1 &&
+	grep "currently has associations" invalid_bank_parent.out &&
+	flux account view-bank B > unchanged_bank_parent.out &&
+	jq -e ".[0].parent_bank == \"root\" and .[0].shares == 1" \
+		unchanged_bank_parent.out
+'
+
 test_expect_success 'remove a bank (and any corresponding users that belong to that bank)' '
 	flux account delete-bank C &&
 	flux account view-bank C > deleted_bank.test &&

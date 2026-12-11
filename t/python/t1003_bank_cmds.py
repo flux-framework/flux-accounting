@@ -17,6 +17,7 @@ import sqlite3
 from datetime import datetime
 
 from fluxacct.database import create as c
+from fluxacct.entities import associations as a
 from fluxacct.entities import banks as b
 
 
@@ -170,6 +171,28 @@ class TestAccountingCLI(unittest.TestCase):
     def test_09_edit_parent_bank_failure(self):
         with self.assertRaises(ValueError):
             b.edit_bank(acct_conn, bank="C", parent_bank="foo")
+
+    def test_09a_edit_parent_bank_with_associations(self):
+        source = "reparent_source"
+        destination = "reparent_destination"
+        username = "reparent_user"
+        b.add_bank(acct_conn, bank=source, parent_bank="root", shares=1)
+        b.add_bank(acct_conn, bank=destination, parent_bank="root", shares=1)
+        a.add_user(acct_conn, username=username, bank=destination, uid=5050)
+
+        for active in (True, False):
+            with self.subTest(active=active):
+                if not active:
+                    a.delete_user(acct_conn, username, destination)
+                with self.assertRaisesRegex(ValueError, "currently has associations"):
+                    b.edit_bank(
+                        acct_conn, bank=source, parent_bank=destination, shares=99
+                    )
+                row = acct_conn.execute(
+                    "SELECT parent_bank, shares FROM bank_table WHERE bank=?",
+                    (source,),
+                ).fetchone()
+                self.assertEqual(tuple(row), ("root", 1))
 
     # trying to edit a bank's shares <= 0 should raise
     # a ValueError
