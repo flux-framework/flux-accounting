@@ -11,6 +11,7 @@ DB_INTEGRITY_CHECK=${SHARNESS_TEST_SRCDIR}/scripts/db_integrity_check.py
 OLD_DB=$(pwd)/oldFluxAccounting.db
 MULTI_FACTOR_PRIORITY=${FLUX_BUILD_DIR}/src/plugins/.libs/mf_priority.so
 QUERYCMD="flux python ${SHARNESS_TEST_SRCDIR}/scripts/query.py"
+REPAIR="flux python ${SHARNESS_TEST_SRCDIR}/scripts/assoc_usage_repair.py"
 
 export TEST_UNDER_FLUX_NO_JOB_EXEC=y
 export TEST_UNDER_FLUX_SCHED_SIMPLE_MODE="limited=1"
@@ -359,6 +360,51 @@ test_expect_success 'a failed update leaves the DB unchanged' '
 	grep "SQLite integrity error" rollback_update.out &&
 	flux python snapshot_db.py rollback.db >rollback_after.out &&
 	test_cmp rollback_before.out rollback_after.out
+'
+
+# associations imported with pop-db before it initialized usage tracking have
+# no rows in job_usage_factor_table or job_usage_per_association_table and
+# never accrue usage; update-db creates the missing rows
+test_expect_success 'create a periodic DB with associations missing usage rows' '
+	${REPAIR} setup repair_periodic.db periodic
+'
+
+test_expect_success 'update-db repairs missing usage rows in periodic mode' '
+	start=$(date +%s) &&
+	flux account-update-db -p repair_periodic.db &&
+	${REPAIR} check repair_periodic.db periodic ${start}
+'
+
+test_expect_success 'repairing usage rows again in periodic mode changes nothing' '
+	${REPAIR} snapshot repair_periodic.db >repair_periodic_before.out &&
+	flux account-update-db -p repair_periodic.db &&
+	${REPAIR} snapshot repair_periodic.db >repair_periodic_after.out &&
+	test_cmp repair_periodic_before.out repair_periodic_after.out
+'
+
+test_expect_success 'a repaired association accrues completed job usage' '
+	${REPAIR} add-job repair_periodic.db 5001 A &&
+	flux account-update-usage -p repair_periodic.db &&
+	check_db_value repair_periodic.db \
+		"SELECT job_usage FROM association_table WHERE userid=5001" \
+		100.0
+'
+
+test_expect_success 'create a continuous DB with associations missing usage rows' '
+	${REPAIR} setup repair_continuous.db continuous
+'
+
+test_expect_success 'update-db repairs missing usage rows in continuous mode' '
+	start=$(date +%s) &&
+	flux account-update-db -p repair_continuous.db &&
+	${REPAIR} check repair_continuous.db continuous ${start}
+'
+
+test_expect_success 'repairing usage rows again in continuous mode changes nothing' '
+	${REPAIR} snapshot repair_continuous.db >repair_continuous_before.out &&
+	flux account-update-db -p repair_continuous.db &&
+	${REPAIR} snapshot repair_continuous.db >repair_continuous_after.out &&
+	test_cmp repair_continuous_before.out repair_continuous_after.out
 '
 
 test_expect_success 'shut down flux-accounting service' '
