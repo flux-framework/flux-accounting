@@ -233,7 +233,6 @@ static int update_jobspec_project (flux_plugin_t *p, int userid, char *bank)
  * plugin waits for flux-accounting data to be loaded.
  */
 static Association *add_special_association (flux_plugin_t *p,
-                                             flux_t *h,
                                              int userid)
 {
     Association *a;
@@ -272,7 +271,7 @@ static Association *add_special_association (flux_plugin_t *p,
                                  "mf_priority:bank_info",
                                  a,
                                  NULL) < 0)
-        flux_log_error (h, "flux_jobtap_job_aux_set");
+        return nullptr;
 
     return a;
 }
@@ -1321,7 +1320,6 @@ static int validate_cb (flux_plugin_t *p,
 
     // unpack the attributes of the user/bank's submitted job when it
     // enters job.validate and place them into their respective variables
-    flux_t *h = flux_jobtap_get_flux (p);
     if (flux_plugin_arg_unpack (args,
                                 FLUX_PLUGIN_ARG_IN,
                                 "{s:i, s:i, s{s{s{s?s, s?s, s?s}}}, s:o}",
@@ -1344,7 +1342,11 @@ static int validate_cb (flux_plugin_t *p,
         bool only_dne_data = check_map_for_dne_only (users, users_def_bank);
 
         if (users.empty () || only_dne_data) {
-            add_special_association (p, h, userid);
+            if (!add_special_association (p, userid))
+                return flux_jobtap_reject_job (p,
+                                               args,
+                                               "failed to attach placeholder "
+                                               "association");
             return 0;
         } else {
             return flux_jobtap_reject_job (p,
@@ -1513,7 +1515,14 @@ static int new_cb (flux_plugin_t *p,
         if (b == nullptr) {
             // the association could not be found in internal map, so create a
             // special Association object that will hold the job in PRIORITY
-            b = add_special_association (p, h, userid);
+            b = add_special_association (p, userid);
+            if (!b) {
+                flux_jobtap_raise_exception (p, FLUX_JOBTAP_CURRENT_JOB,
+                                             "mf_priority", 0,
+                                             "job.new: failed to attach "
+                                             "placeholder association");
+                return -1;
+            }
         } else if (bank == NULL && !b->is_dne ()) {
             // this job is meant to run under the association's default bank;
             // as a result, update the jobspec with their default bank name
