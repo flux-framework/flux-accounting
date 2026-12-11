@@ -4,6 +4,7 @@ test_description='Test DNE job accounting with a late user/bank info load'
 
 . `dirname $0`/sharness.sh
 MULTI_FACTOR_PRIORITY=${FLUX_BUILD_DIR}/src/plugins/.libs/mf_priority.so
+TRANSFER_FAIL=${FLUX_BUILD_DIR}/t/.libs/mf-priority-update-fail.so
 
 export TEST_UNDER_FLUX_SCHED_SIMPLE_MODE="limited=1"
 test_under_flux 1 job -Slog-stderr-level=1
@@ -601,6 +602,78 @@ test_expect_success 'a job using the default bank still runs under its real bank
 		.cur_active_jobs == 1" query.json &&
 	flux cancel ${jobdefault} &&
 	flux job wait-event -t 15 ${jobdefault} clean
+'
+
+test_expect_success 'stop allocation for late association failure tests' '
+	flux queue stop &&
+	flux jobtap remove mf_priority.so
+'
+
+test_expect_success 'replay a SCHED job under DNE for the attachment failure test' '
+	flux jobtap load ${MULTI_FACTOR_PRIORITY} \
+		"config=$(cat config-one-bank.json)" &&
+	jobfail=$(flux submit --bank=test_bank sleep inf) &&
+	flux job wait-event -t 15 ${jobfail} priority &&
+	flux jobtap remove mf_priority.so &&
+	flux jobtap load ${TRANSFER_FAIL} fail-bank-info=transfer \
+		"config=$(cat queue-unlimited.json)" &&
+	flux jobtap query mf-priority-update-fail.so >query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == ${userid}) |
+		.banks[] | select(.bank_name == \"DNE\") |
+		.cur_active_jobs == 1 and .cur_sched_jobs == 1" query.json
+'
+
+test_expect_success 'failed late attachment releases DNE usage' '
+	flux python payload.py &&
+	flux python -c "import flux; flux.Flux().rpc(\"job-manager.mf_priority.reprioritize\").get()" &&
+	flux job wait-event -t 15 --match-context=type=mf_priority \
+		${jobfail} exception >exception.out &&
+	grep "failed to move job accounting: Cannot allocate memory" \
+		exception.out &&
+	flux job wait-event -t 15 ${jobfail} clean &&
+	flux jobtap query mf-priority-update-fail.so >query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == ${userid}) |
+		.banks[] | select(.bank_name == \"DNE\") |
+		.cur_active_jobs == 0 and .cur_sched_jobs == 0 and
+		.queue_usage[\"\"].cur_sched_nodes == 0 and
+		.queue_usage[\"\"].cur_sched_cores == 0" query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == ${userid}) |
+		.banks[] | select(.bank_name == \"test_bank\") |
+		.cur_active_jobs == 0 and .cur_sched_jobs == 0 and
+		(.queue_usage | has(\"\") | not)" query.json &&
+	flux jobtap remove mf-priority-update-fail.so
+'
+
+test_expect_success 'placeholder attachment failure rejects submission' '
+	flux jobtap load ${TRANSFER_FAIL} fail-bank-info=placeholder \
+		"config=$(cat queue-unlimited.json)" &&
+	test_must_fail flux submit --bank=test_bank sleep inf 2>submit.err &&
+	grep "failed to attach placeholder association" submit.err &&
+	flux jobtap query mf-priority-update-fail.so >query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == ${userid}) |
+		.banks[] | select(.bank_name == \"DNE\") |
+		.cur_active_jobs == 0 and .cur_sched_jobs == 0" query.json &&
+	flux jobtap remove mf-priority-update-fail.so
+'
+
+test_expect_success 'placeholder attachment failure fails a replayed job' '
+	flux jobtap load ${MULTI_FACTOR_PRIORITY} \
+		"config=$(cat config-one-bank.json)" &&
+	jobfail=$(flux submit --bank=test_bank sleep inf) &&
+	flux job wait-event -t 15 ${jobfail} priority &&
+	flux jobtap remove mf_priority.so &&
+	flux jobtap load ${TRANSFER_FAIL} fail-bank-info=placeholder \
+		"config=$(cat queue-unlimited.json)" &&
+	flux job wait-event -t 15 --match-context=type=mf_priority \
+		${jobfail} exception >exception.out &&
+	grep "job.new: failed to attach placeholder association" exception.out &&
+	flux job wait-event -t 15 ${jobfail} clean &&
+	flux jobtap query mf-priority-update-fail.so >query.json &&
+	jq -e ".mf_priority_map[] | select(.userid == ${userid}) |
+		.banks[] | select(.bank_name == \"DNE\") |
+		.cur_active_jobs == 0 and .cur_sched_jobs == 0" query.json &&
+	flux jobtap remove mf-priority-update-fail.so &&
+	flux queue start
 '
 
 test_done

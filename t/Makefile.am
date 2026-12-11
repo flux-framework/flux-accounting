@@ -1,7 +1,11 @@
 AM_LDFLAGS = \
 	$(CODE_COVERAGE_LIBS)
 
-check_LTLIBRARIES = cancel-on-event.la expand-job-resources.la hold-cleanup.la
+check_LTLIBRARIES = \
+	cancel-on-event.la \
+	expand-job-resources.la \
+	hold-cleanup.la \
+	mf-priority-update-fail.la
 cancel_on_event_la_SOURCES = plugins/cancel-on-event.c
 cancel_on_event_la_CPPFLAGS = $(FLUX_CORE_CFLAGS)
 cancel_on_event_la_LDFLAGS = $(fluxplugin_ldflags) -module -rpath /nowhere
@@ -16,6 +20,22 @@ expand_job_resources_la_SOURCES = plugins/expand-job-resources.c
 expand_job_resources_la_CPPFLAGS = $(FLUX_CORE_CFLAGS) $(JANSSON_CFLAGS)
 expand_job_resources_la_LDFLAGS = $(fluxplugin_ldflags) -module -rpath /nowhere
 expand_job_resources_la_LIBADD = $(FLUX_CORE_LIBS) $(JANSSON_LIBS)
+
+# Wrap bank_info attachment in this check-only build of mf_priority.
+mf_priority_update_fail_la_SOURCES = \
+	plugins/mf-priority-update-fail.cpp \
+	../src/plugins/mf_priority.cpp \
+	../src/plugins/priorities.cpp \
+	../src/plugins/accounting.cpp \
+	../src/plugins/jj.cpp \
+	../src/plugins/job.cpp
+mf_priority_update_fail_la_CPPFLAGS = \
+	-I$(top_srcdir) -I$(top_srcdir)/src/plugins \
+	$(FLUX_CORE_CFLAGS) $(JANSSON_CFLAGS)
+mf_priority_update_fail_la_LDFLAGS = \
+	$(fluxplugin_ldflags) -module -avoid-version -rpath /nowhere \
+	-Wl,--wrap=flux_jobtap_job_aux_set
+mf_priority_update_fail_la_LIBADD = $(FLUX_CORE_LIBS) $(JANSSON_LIBS)
 
 # This list is included in both TESTS and dist_check_SCRIPTS.
 TESTSCRIPTS = \
