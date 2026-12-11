@@ -20,7 +20,8 @@ fields for a given bank. The list of modifiable fields are as follows:
 
 .. option:: --parent-bank
 
-    The name of the parent bank.
+    The name of the parent bank. The destination bank must have no direct
+    user associations, including inactive associations.
 
 .. option:: --shares
 
