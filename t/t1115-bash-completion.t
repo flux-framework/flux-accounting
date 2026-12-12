@@ -1,175 +1,172 @@
 #!/bin/bash
 
-test_description='test the flux account bash completion handler'
+test_description='test shell completion of flux-accounting commands'
 
 . `dirname $0`/sharness.sh
 
-COMPLETION=${SHARNESS_TEST_SRCDIR}/../etc/bash-completion/account
+DROPINS=${SHARNESS_TEST_SRCDIR}/../etc/bash-completion
+FLUX_ACCOUNTING_DB=$(pwd)/FluxAccountingTest.db
 
-test_expect_success 'completion snippet exists' '
-	test -f ${COMPLETION}
-'
+# Automatic completion and flux.cli.optlint were added to flux-core
+# together, so skip all tests if flux.cli.optlint is missing.
+if ! flux python -c "import flux.cli.optlint" 2>/dev/null; then
+	skip_all="flux-core does not support automatic completion"
+	test_done
+fi
 
-# Drive the _flux_ext_account handler directly: set COMP_WORDS/COMP_CWORD as
-# bash would, invoke it, and check COMPREPLY. This exercises our handler without
-# needing flux-core completion installed or a running service.
-run_completion_with_mode() {
-	bash -c '
-		mode=$1; shift
+export TEST_UNDER_FLUX_NO_JOB_EXEC=y
+export TEST_UNDER_FLUX_SCHED_SIMPLE_MODE="limited=1"
+test_under_flux 1 job -Slog-stderr-level=1
+
+# Find the flux completion script of flux-core: in the directory of
+# bash-completion, in the installed flux-core, or in its build tree
+FLUX_BINDIR=$(dirname "$(command -v flux)")
+for file in \
+	$(pkg-config --variable=completionsdir bash-completion 2>/dev/null)/flux \
+	$(pkg-config --variable=datarootdir flux-core 2>/dev/null)/bash-completion/completions/flux \
+	$FLUX_BINDIR/../share/bash-completion/completions/flux \
+	$FLUX_BINDIR/../../etc/completions/flux
+do
+	if test -f "$file"; then
+		FLUX_COMPLETION=$file
+		break
+	fi
+done
+
+# Complete the words given as arguments, the last of which is the word
+# being completed, with the flux completion and the drop-in files of this
+# source tree. Print one candidate per line.
+run_completion() {
+	FLUX_BASH_COMPLETION_PATH=$DROPINS bash -c '
 		source "$1"; shift
-		logical_words=("$@")
-		cur=${logical_words[${#logical_words[@]}-1]}
-		prev=${logical_words[${#logical_words[@]}-2]}
-		COMP_WORDS=()
-		for word in "${logical_words[@]}"; do
-			if [[ $word == *=* ]]; then
-				COMP_WORDS+=("${word%%=*}" = "${word#*=}")
-			else
-				COMP_WORDS+=("$word")
-			fi
-		done
+		COMP_WORDS=("$@")
 		COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
-		if test "$mode" = with-bash-completion; then
-			_get_comp_words_by_ref() {
-				words=("${logical_words[@]}")
-				cword=$((${#words[@]} - 1))
-			}
-		fi
+		COMP_LINE="$*"
+		COMP_POINT=${#COMP_LINE}
 		COMPREPLY=()
-		_flux_ext_account account "$cur" "$prev"
+		_flux_complete flux
 		if ((${#COMPREPLY[@]})); then
 			printf "%s\n" "${COMPREPLY[@]}"
 		fi
-	' _ "$@"
+	' _ "$FLUX_COMPLETION" "$@"
 }
 
-run_completion() {
-	run_completion_with_mode with-bash-completion "${COMPLETION}" "$@"
-}
-
-run_completion_without_bash_completion() {
-	run_completion_with_mode without-bash-completion "${COMPLETION}" "$@"
-}
-
-help_subcommands() {
-	flux account --help |
-	awk '
-		/^positional arguments:/ { in_subcommands = 1; next }
-		/^options:/ { in_subcommands = 0 }
-		in_subcommands && /^    [[:alnum:]][[:alnum:]-]*[[:space:]]/ {
-			print $1
-		}
-	'
-}
-
-# Only look at the option invocation (e.g. "-B, --bank=BANK"), not the help
-# text that follows it, so hyphenated words like "comma-separated" in the
-# help text are not mistaken for options.
-help_options() {
-	flux account "$1" --help |
-	grep "^[[:space:]]*-" |
-	sed -E "s/^[[:space:]]+//; s/[[:space:]]{2,}.*//" |
-	grep -oE -- "(^|[ ,])--?[[:alnum:]][-[:alnum:]]*" |
-	sed -E "s/^[ ,]//" |
-	grep -vE -- "^(-h|--help)$"
-}
-
-test_expect_success 'snippet sources cleanly' '
-	bash -c "source ${COMPLETION}"
+test_expect_success 'the auto file lists every flux-accounting command' '
+	ls ${SHARNESS_TEST_SRCDIR}/../src/cmd/flux-account*.py |
+		sed "s|.*/flux-||; s|\.py$||" | sort >commands.expected &&
+	grep -v "^#" ${DROPINS}/auto/flux-accounting | sort >commands.auto &&
+	test_cmp commands.expected commands.auto
 '
-
-test_expect_success 'snippet does not register a flux completion' '
-	test_must_fail bash -c '"'"'
-		source "$1" &&
-		complete -p flux
-	'"'"' _ "${COMPLETION}"
+test_expect_success 'the flux completion script of flux-core is found' '
+	test -n "$FLUX_COMPLETION" &&
+	bash -c "source $FLUX_COMPLETION && declare -F _flux_complete_auto"
 '
-
-test_expect_success 'completes subcommands when none given yet' '
-	run_completion flux account "" > out.subcmds &&
+test_expect_success 'every command describes its command line' '
+	flux python -m flux.cli.optlint --strict --allow-non-posix $(cat commands.auto)
+'
+test_expect_success 'type files complete nothing with no service' '
+	run_completion flux account add-user --bank= >out.noservice &&
+	test_must_be_empty out.noservice
+'
+test_expect_success 'create flux-accounting DB' '
+	flux account -p ${FLUX_ACCOUNTING_DB} create-db
+'
+test_expect_success 'start flux-accounting service' '
+	flux account-service -p ${FLUX_ACCOUNTING_DB} -t
+'
+test_expect_success 'add banks and projects' '
+	flux account add-bank root 1 &&
+	flux account add-bank --parent-bank=root physics 1 &&
+	flux account add-bank --parent-bank=root chemistry 1 &&
+	flux account add-project proj_a &&
+	flux account add-project proj_b
+'
+test_expect_success 'subcommands are completed' '
+	run_completion flux account add- >out.subcmds &&
+	test_debug "cat out.subcmds" &&
 	grep -x add-user out.subcmds &&
-	grep -x view-usage-report out.subcmds &&
-	grep -x list-configs out.subcmds
+	grep -x add-bank out.subcmds &&
+	test_must_fail grep -x view-user out.subcmds
 '
-
-test_expect_success 'completes the options of a subcommand' '
-	run_completion flux account add-user -- > out.adduser &&
-	grep -x -- --username out.adduser &&
-	grep -x -- --max-sched-jobs out.adduser
+test_expect_success 'options are completed' '
+	run_completion flux account add-queue --max-sched-n >out.opts &&
+	test_debug "cat out.opts" &&
+	grep -x -- --max-sched-nodes-per-assoc= out.opts
 '
-
-test_expect_success 'completes options without bash-completion installed' '
-	run_completion_without_bash_completion \
-		flux account add-user -- > out.no-bash-completion &&
-	grep -x -- --username out.no-bash-completion &&
-	grep -x -- --max-sched-jobs out.no-bash-completion
+test_expect_success 'BANK values are bank names' '
+	run_completion flux account add-user --bank= >out.bank &&
+	test_debug "cat out.bank" &&
+	sort out.bank >out.bank.sorted &&
+	printf "%s\n" chemistry physics root >bank.expected &&
+	test_cmp bank.expected out.bank.sorted &&
+	run_completion flux account view-bank ph >out.bank-arg &&
+	grep -x physics out.bank-arg
 '
-
-test_expect_success 'filters options by current prefix' '
-	run_completion flux account edit-queue --max-sched > out.sched &&
-	grep -x -- --max-sched-jobs out.sched &&
-	grep -x -- --max-sched-nodes-per-assoc out.sched &&
-	test_must_fail grep -x -- --priority out.sched
+test_expect_success 'a list of banks is completed' '
+	run_completion flux account list-users --bank=physics,ch >out.banks &&
+	test_debug "cat out.banks" &&
+	grep -x physics,chemistry out.banks
 '
-
-test_expect_success 'unknown subcommands do not produce completion errors' '
-	run_completion flux account foo.bar -- > out.unknown &&
-	test_must_be_empty out.unknown &&
-	run_completion flux account global "" > out.global &&
-	test_must_be_empty out.global
+test_expect_success 'PROJECT values are project names' '
+	run_completion flux account edit-user --default-project= >out.project &&
+	test_debug "cat out.project" &&
+	sort out.project >out.project.sorted &&
+	printf "%s\n" proj_a proj_b >project.expected &&
+	test_cmp project.expected out.project.sorted
 '
-
-test_expect_success 'does not offer options where a value is expected' '
-	run_completion flux account add-user --bank "" > out.option-value &&
-	test_must_be_empty out.option-value &&
-	run_completion flux account pop-db -c "" > out.filename-value &&
-	test_must_be_empty out.filename-value
+test_expect_success 'choices are completed' '
+	run_completion flux account view-usage-report --time-unit= >out.unit &&
+	test_debug "cat out.unit" &&
+	grep -x hour out.unit &&
+	grep -x sec out.unit
 '
-
-test_expect_success 'completes -p and --path arguments with a filename' '
-	touch somefile.db &&
-	run_completion flux account -p "" > out.path-short &&
-	grep -x somefile.db out.path-short &&
-	run_completion flux account --path "" > out.path-long &&
-	grep -x somefile.db out.path-long
+test_expect_success 'file arguments complete file names' '
+	touch table1.csv &&
+	run_completion flux account pop-db --csv-file=table >out.file &&
+	test_debug "cat out.file" &&
+	grep -x table1.csv out.file
 '
-
-test_expect_success '--path=VALUE before subcommand does not hide subcommand' '
-	run_completion flux account --path=somefile.db add-user -- > out.path-subcmd &&
-	grep -x -- --username out.path-subcmd &&
-	grep -x -- --max-sched-jobs out.path-subcmd
+test_expect_success 'flux submit --bank completes nothing for a user with no banks' '
+	run_completion flux submit --bank= >out.submit-none &&
+	test_debug "cat out.submit-none" &&
+	test_must_be_empty out.submit-none
 '
-
-test_expect_success 'completes --path=VALUE with a filename' '
-	run_completion flux account --path=some > out.path-equals &&
-	grep -x somefile.db out.path-equals
+test_expect_success 'add the current user to banks physics and chemistry' '
+	flux account add-user --username=$(id -un) --userid=$(id -u) \
+		--bank=physics &&
+	flux account add-user --username=$(id -un) --userid=$(id -u) \
+		--bank=chemistry
 '
-
-test_expect_success '--path=VALUE works without bash-completion installed' '
-	run_completion_without_bash_completion \
-		flux account --path=somefile.db add-user -- > out.no-bc-path-subcmd &&
-	grep -x -- --username out.no-bc-path-subcmd &&
-	run_completion_without_bash_completion \
-		flux account --path=some > out.no-bc-path-equals &&
-	grep -x somefile.db out.no-bc-path-equals &&
-	run_completion_without_bash_completion \
-		flux account --path= > out.no-bc-path-empty &&
-	grep -x somefile.db out.no-bc-path-empty
+test_expect_success 'flux submit --bank completes the banks of the user' '
+	run_completion flux submit --bank= >out.submit &&
+	test_debug "cat out.submit" &&
+	sort out.submit >out.submit.sorted &&
+	printf "%s\n" chemistry physics >submit.expected &&
+	test_cmp submit.expected out.submit.sorted
 '
-
-test_expect_success 'completion lists match flux account help' '
-	help_subcommands | sort -u > expected.subcommands &&
-	run_completion flux account "" |
-		grep -v "^-" |
-		sort -u > actual.subcommands &&
-	test_cmp expected.subcommands actual.subcommands &&
-	for subcommand in $(cat expected.subcommands); do
-		help_options "$subcommand" | sort -u > expected.options &&
-		run_completion flux account "$subcommand" - |
-			sed "/^$/d" |
-			sort -u > actual.options &&
-		test_cmp expected.options actual.options || return 1
-	done
+test_expect_success 'flux submit --bank does not complete inactive associations' '
+	flux account delete-user $(id -un) chemistry &&
+	run_completion flux submit --bank= >out.submit-active &&
+	test_debug "cat out.submit-active" &&
+	echo physics >submit-active.expected &&
+	test_cmp submit-active.expected out.submit-active
 '
-
+test_expect_success 'flux account estimate-priority --bank completes the banks of the user' '
+	run_completion flux account estimate-priority --bank= >out.estimate &&
+	test_debug "cat out.estimate" &&
+	echo physics >estimate.expected &&
+	test_cmp estimate.expected out.estimate
+'
+test_expect_success 'flux account commands still complete every bank' '
+	run_completion flux account add-user --bank= >out.bank-all &&
+	test_debug "cat out.bank-all" &&
+	sort out.bank-all >out.bank-all.sorted &&
+	test_cmp bank.expected out.bank-all.sorted &&
+	run_completion flux account list-users --bank= >out.bank-list &&
+	sort out.bank-list >out.bank-list.sorted &&
+	test_cmp bank.expected out.bank-list.sorted
+'
+test_expect_success 'shut down flux-accounting service' '
+	flux python -c "import flux; flux.Flux().rpc(\"accounting.shutdown_service\").get()"
+'
 test_done

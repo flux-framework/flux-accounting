@@ -1,0 +1,19 @@
+# Copyright 2026 Lawrence Livermore National Security, LLC
+# (c.f. AUTHORS, NOTICE.LLNS, COPYING)
+#
+# This file is part of the Flux resource manager framework.
+# For details, see https://github.com/flux-framework.
+#
+# SPDX-License-Identifier: LGPL-3.0
+#
+# flux-accounting commands that describe their command line with
+# --_list_options, so that flux-core completes them automatically.
+# See flux-bash-completion(7).
+account
+account-fairshare-emulate
+account-fetch-job-records
+account-priority-update
+account-rebuild-project-usage
+account-service
+account-update-db
+account-update-usage
