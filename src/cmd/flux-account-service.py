@@ -927,12 +927,12 @@ class AccountingService:
             handle.respond_error(msg, 0, f"bank-info: {type(exc).__name__}: {exc}")
 
 
-LOGGER = logging.getLogger("flux-uri")
+LOGGER = logging.getLogger("flux-account-service")
 
 
 @flux.util.CLIMain(LOGGER)
 def main():
-    parser = ArgumentParser(prog="flux-uri", allow_abbrev=True)
+    parser = ArgumentParser(prog="flux account-service", allow_abbrev=True)
     parser.add_argument(
         "-p", "--path", dest="path", help="specify location of database file"
     )
