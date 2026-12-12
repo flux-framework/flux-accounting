@@ -110,51 +110,62 @@ def add_list_users_arg(subparsers):
     )
     subparser_list_users.add_argument(
         "--active",
+        help="list associations with this active status (1 or 0)",
         metavar="ACTIVE_STATUS",
     )
     subparser_list_users.add_argument(
         "-B",
         "--bank",
+        help="list associations in these banks",
         metavar="BANK",
     )
     subparser_list_users.add_argument(
         "--shares",
+        help="list associations with these shares",
         metavar="SHARES",
     )
     subparser_list_users.add_argument(
         "--max-running-jobs",
+        help="list associations with this max running jobs limit",
         metavar="MAX_RUNNING_JOBS",
     )
     subparser_list_users.add_argument(
         "--max-active-jobs",
+        help="list associations with this max active jobs limit",
         metavar="MAX_ACTIVE_JOBS",
     )
     subparser_list_users.add_argument(
         "-N",
         "--max-nodes",
+        help="list associations with this max nodes limit",
         metavar="MAX_NODES",
     )
     subparser_list_users.add_argument(
         "-c",
         "--max-cores",
+        help="list associations with this max cores limit",
         metavar="MAX_CORES",
     )
     subparser_list_users.add_argument(
         "-q",
         "--queues",
+        help="list associations with access to these queues",
         metavar="QUEUES",
     )
     subparser_list_users.add_argument(
         "-P",
         "--projects",
+        help="list associations with access to these projects",
         metavar="PROJECTS",
     )
     subparser_list_users.add_argument(
         "--default-project",
+        help="list associations with this default project",
         metavar="DEFAULT_PROJECT",
     )
     subparser_list_users.add_argument(
         "--max-sched-jobs",
+        help="list associations with this max SCHED jobs limit",
         metavar="MAX_SCHED_JOBS",
     )
 
@@ -303,6 +314,7 @@ def add_edit_user_arg(subparsers):
     subparser_edit_user.add_argument(
         "-i",
         "--userid",
+        help="userid of the association",
         default=None,
         metavar="USERID",
     )
