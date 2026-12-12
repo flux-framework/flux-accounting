@@ -32,6 +32,7 @@ def main():
         dest="input_file",
         required=True,
         help="path to input JSON file containing bank hierarchy, shares, and usage",
+        metavar="FILE",
     )
     parser.add_argument(
         "--json",

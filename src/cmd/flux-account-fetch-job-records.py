@@ -238,7 +238,11 @@ def main():
         "-p", "--path", dest="path", help="specify location of database file"
     )
     parser.add_argument(
-        "-c", "--copy", dest="copy", help="copy contents from a job-archive DB"
+        "-c",
+        "--copy",
+        dest="copy",
+        help="copy contents from a job-archive DB",
+        metavar="FILE",
     )
     parser.add_argument(
         "-v",

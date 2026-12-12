@@ -422,13 +422,18 @@ def main():
     )
 
     parser.add_argument(
-        "-p", "--path", dest="old_db", help="specify location of database file"
+        "-p",
+        "--path",
+        dest="old_db",
+        help="specify location of database file",
+        metavar="FILE",
     )
     parser.add_argument(
         "-n",
         "--new-db",
         dest="new_db",
         help="(testing only) specify location of new template database file",
+        metavar="FILE",
     )
     parser.add_argument(
         "-v",

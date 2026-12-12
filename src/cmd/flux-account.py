@@ -117,7 +117,7 @@ def add_list_users_arg(subparsers):
         "-B",
         "--bank",
         help="list associations in these banks",
-        metavar="BANK",
+        metavar="BANK,...",
     )
     subparser_list_users.add_argument(
         "--shares",
@@ -150,18 +150,18 @@ def add_list_users_arg(subparsers):
         "-q",
         "--queues",
         help="list associations with access to these queues",
-        metavar="QUEUES",
+        metavar="QUEUE,...",
     )
     subparser_list_users.add_argument(
         "-P",
         "--projects",
         help="list associations with access to these projects",
-        metavar="PROJECTS",
+        metavar="PROJECT,...",
     )
     subparser_list_users.add_argument(
         "--default-project",
         help="list associations with this default project",
-        metavar="DEFAULT_PROJECT",
+        metavar="PROJECT",
     )
     subparser_list_users.add_argument(
         "--max-sched-jobs",
@@ -221,7 +221,7 @@ def add_add_user_arg(subparsers):
         "--max-active-jobs",
         help="max number of both pending and running jobs",
         default=7,
-        metavar="max_active_jobs",
+        metavar="MAX_ACTIVE_JOBS",
     )
     subparser_add_user.add_argument(
         "-N",
@@ -242,20 +242,20 @@ def add_add_user_arg(subparsers):
         "--queues",
         help="queues the user is allowed to run jobs in",
         default="",
-        metavar="QUEUES",
+        metavar="QUEUE,...",
     )
     subparser_add_user.add_argument(
         "-P",
         "--projects",
         help="projects the user is allowed to submit jobs under",
         default="*",
-        metavar="PROJECTS",
+        metavar="PROJECT,...",
     )
     subparser_add_user.add_argument(
         "--default-project",
         help="the default project for the association to submit jobs under",
         default=None,
-        metavar="DEFAULT_PROJECT",
+        metavar="PROJECT",
     )
     subparser_add_user.add_argument(
         "--max-sched-jobs",
@@ -322,7 +322,7 @@ def add_edit_user_arg(subparsers):
         "--default-bank",
         help="default bank",
         default=None,
-        metavar="DEFAULT_BANK",
+        metavar="BANK",
     )
     subparser_edit_user.add_argument(
         "--shares",
@@ -346,7 +346,7 @@ def add_edit_user_arg(subparsers):
         "--max-active-jobs",
         help="max number of both pending and running jobs",
         default=None,
-        metavar="max_active_jobs",
+        metavar="MAX_ACTIVE_JOBS",
     )
     subparser_edit_user.add_argument(
         "-N",
@@ -367,7 +367,7 @@ def add_edit_user_arg(subparsers):
         "--queues",
         help="queues the user is allowed to run jobs in",
         default=None,
-        metavar="QUEUES",
+        metavar="QUEUE,...",
     )
     subparser_edit_user.add_argument(
         "--add-queue",
@@ -386,13 +386,13 @@ def add_edit_user_arg(subparsers):
         "--projects",
         help="projects the user is allowed to submit jobs under",
         default=None,
-        metavar="PROJECTS",
+        metavar="PROJECT,...",
     )
     subparser_edit_user.add_argument(
         "--default-project",
         help="default projects the user submits jobs under when no project is specified",
         default=None,
-        metavar="DEFAULT_PROJECT",
+        metavar="PROJECT",
     )
     subparser_edit_user.add_argument(
         "--max-sched-jobs",
@@ -419,7 +419,7 @@ def add_edit_all_users_arg(subparsers):
         "--default-bank",
         help="default bank",
         default=None,
-        metavar="DEFAULT_BANK",
+        metavar="BANK",
     )
     subparser_edit_all_users.add_argument(
         "--shares",
@@ -443,7 +443,7 @@ def add_edit_all_users_arg(subparsers):
         "--max-active-jobs",
         help="max number of both pending and running jobs",
         default=None,
-        metavar="max_active_jobs",
+        metavar="MAX_ACTIVE_JOBS",
     )
     subparser_edit_all_users.add_argument(
         "--max-nodes",
@@ -461,7 +461,7 @@ def add_edit_all_users_arg(subparsers):
         "--queues",
         help="queues the users are allowed to run jobs in",
         default=None,
-        metavar="QUEUES",
+        metavar="QUEUE,...",
     )
     subparser_edit_all_users.add_argument(
         "--add-queue",
@@ -479,7 +479,7 @@ def add_edit_all_users_arg(subparsers):
         "--projects",
         help="projects the users are allowed to submit jobs under",
         default=None,
-        metavar="PROJECTS",
+        metavar="PROJECT,...",
     )
     subparser_edit_all_users.add_argument(
         "--default-project",
@@ -488,7 +488,7 @@ def add_edit_all_users_arg(subparsers):
             "specified"
         ),
         default=None,
-        metavar="DEFAULT_PROJECT",
+        metavar="PROJECT",
     )
     subparser_edit_all_users.add_argument(
         "--max-sched-jobs",
@@ -647,7 +647,7 @@ def add_add_bank_arg(subparsers):
         metavar="BANK",
     )
     subparser_add_bank.add_argument(
-        "--parent-bank", help="parent bank name", default="", metavar="PARENT BANK"
+        "--parent-bank", help="parent bank name", default="", metavar="BANK"
     )
     subparser_add_bank.add_argument(
         "shares", help="number of shares to allocate to bank", metavar="SHARES"
@@ -781,7 +781,7 @@ def add_edit_bank_arg(subparsers):
     subparser_edit_bank.add_argument(
         "--parent-bank",
         help="parent bank",
-        metavar="PARENT BANK",
+        metavar="BANK",
     )
     subparser_edit_bank.add_argument(
         "--priority",
@@ -865,7 +865,7 @@ def add_bank_info_arg(subparsers):
     subparser_bank_info.add_argument(
         "-x",
         "--exclude",
-        metavar="<bank>",
+        metavar="BANK",
         default=None,
         help="do not display <bank> (defaults to 'expired')",
     )
@@ -873,25 +873,25 @@ def add_bank_info_arg(subparsers):
     agroup.add_argument(
         "-t",
         "--tree",
-        metavar="<bank>",
+        metavar="BANK",
         help="display all children of <bank>, including users",
     )
     agroup.add_argument(
         "-T",
         "--tree-no-users",
-        metavar="<bank>",
+        metavar="BANK",
         help="display all children of <bank>, except users",
     )
     agroup.add_argument(
         "-r",
         "--to-root",
-        metavar="<bank>",
+        metavar="BANK",
         help="display all parents for <bank>",
     )
     agroup.add_argument(
         "-u",
         "--user",
-        metavar="<user>",
+        metavar="USERNAME",
         help="display all banks for <user>",
     )
 
@@ -1215,7 +1215,10 @@ def add_pop_db_arg(subparsers):
     )
     subparser.set_defaults(func="pop_db")
     subparser.add_argument(
-        "-c", "--csv-file", help="path to a .csv file containing table information"
+        "-c",
+        "--csv-file",
+        help="path to a .csv file containing table information",
+        metavar="FILE",
     )
     subparser.add_argument(
         "-f", "--fields", help="which fields to insert into the table"
@@ -1405,7 +1408,7 @@ def add_jobs_arg(subparsers):
         nargs="+",
         default=None,
         help="see priority for a specific job or set of jobs",
-        metavar="[JOBIDS]",
+        metavar="JOBID",
     )
     subparser_jobs.add_argument(
         "-v",
@@ -1574,7 +1577,7 @@ def add_clear_usage_arg(subparsers):
         "banks",
         help="the banks for which their usage will be cleared",
         nargs="+",
-        metavar="BANK BANK ...",
+        metavar="BANK",
     )
     subparsers_clear_usage.add_argument(
         "--ignore-older-than",
@@ -1648,7 +1651,7 @@ def add_edit_config_arg(subparsers):
     subparsers_edit_config.add_argument(
         "key_value_strings",
         help="the key-value strings to be edited in config_table",
-        metavar="KEY1=VALUE1 KEY2=VALUE2 ...",
+        metavar="KEY=VALUE",
         nargs="+",
     )
 
