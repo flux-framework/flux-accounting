@@ -11,13 +11,13 @@
 ###############################################################
 import logging
 import sqlite3
-import argparse
 import sys
 import os
 
 from fluxacct.database import paths
 from fluxacct.jobs import usage as job_usage
 from fluxacct import util
+from fluxacct.util import ArgumentParser
 
 LOGGER = logging.getLogger(__name__)
 
@@ -49,10 +49,13 @@ def est_sqlite_conn(path):
 
 # pylint: disable=broad-except
 def main():
-    parser = argparse.ArgumentParser(description="""
+    parser = ArgumentParser(
+        allow_abbrev=True,
+        description="""
         Description: Update the job usage values for every association and bank
         in the flux-accounting database.
-        """)
+        """,
+    )
 
     parser.add_argument(
         "-p", "--path", dest="path", help="specify location of database file"

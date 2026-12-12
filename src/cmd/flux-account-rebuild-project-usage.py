@@ -9,7 +9,6 @@
 #
 # SPDX-License-Identifier: LGPL-3.0
 ###############################################################
-import argparse
 import logging
 import os
 import sqlite3
@@ -18,6 +17,7 @@ import sys
 from fluxacct.database import paths
 from fluxacct.jobs import usage
 from fluxacct import util
+from fluxacct.util import ArgumentParser
 
 LOGGER = logging.getLogger(__name__)
 
@@ -44,11 +44,12 @@ def est_sqlite_conn(path):
 
 # pylint: disable=broad-except
 def main():
-    parser = argparse.ArgumentParser(
+    parser = ArgumentParser(
+        allow_abbrev=True,
         description=(
             "Rebuild project usage totals from retained job records. Pause job "
             "fetching and usage updates before running this command."
-        )
+        ),
     )
     parser.add_argument(
         "-p", "--path", dest="path", help="specify location of database file"

@@ -13,7 +13,6 @@ import signal
 import sys
 import sqlite3
 import os
-import argparse
 import logging
 
 import flux
@@ -30,6 +29,7 @@ from fluxacct.jobs import records as j
 from fluxacct.jobs import usage as jobs
 from fluxacct.policy import priorities as prio
 from fluxacct.formatting import visuals as vis
+from fluxacct.util import ArgumentParser
 
 
 def establish_sqlite_connection(path):
@@ -932,7 +932,7 @@ LOGGER = logging.getLogger("flux-uri")
 
 @flux.util.CLIMain(LOGGER)
 def main():
-    parser = argparse.ArgumentParser(prog="flux-uri")
+    parser = ArgumentParser(prog="flux-uri", allow_abbrev=True)
     parser.add_argument(
         "-p", "--path", dest="path", help="specify location of database file"
     )

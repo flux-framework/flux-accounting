@@ -9,6 +9,7 @@
 #
 # SPDX-License-Identifier: LGPL-3.0
 ###############################################################
+import argparse
 import pwd
 import math
 import logging
@@ -25,6 +26,26 @@ except ModuleNotFoundError:
     from flux.utils import tomli as tomllib
 
 import flux.util
+
+# The argument parser of the flux-accounting commands. With flux-core
+# 0.93.0 or later, FluxArgumentParser describes the command line for
+# shell completion.
+#
+# Unlike other flux commands, the flux-accounting commands accept
+# abbreviated long options, as they did before they used
+# FluxArgumentParser, so each command passes allow_abbrev=True when it
+# makes its parser. FluxArgumentParser passes the setting on to parsers
+# made with add_subparsers().add_parser() only in a flux-core that has
+# that feature. With an older flux-core, the flux account subcommands do
+# not accept abbreviated options, which is accepted, since
+# flux-accounting is upgraded together with flux-core.
+try:
+    from flux.cli.argparse import FluxArgumentParser
+
+    ArgumentParser = FluxArgumentParser
+except ImportError:
+    # flux-core before 0.88.0
+    ArgumentParser = argparse.ArgumentParser
 
 from flux.constants import FLUX_USERID_UNKNOWN
 from flux.util import parse_datetime

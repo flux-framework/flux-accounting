@@ -12,7 +12,6 @@
 
 import os
 import sys
-import argparse
 import sqlite3
 import json
 from contextlib import closing
@@ -22,6 +21,7 @@ import flux
 import flux.job
 from fluxacct.database import paths
 from fluxacct import util
+from fluxacct.util import ArgumentParser
 
 logging.basicConfig(
     level=logging.INFO,
@@ -226,10 +226,13 @@ def copy_db_contents(old_cur, cur, conn):
 
 # pylint: disable=broad-except
 def main():
-    parser = argparse.ArgumentParser(description="""
+    parser = ArgumentParser(
+        allow_abbrev=True,
+        description="""
         Description: Fetch new job records using Flux's job-list and job-info
         interfaces and insert them into a table in the flux-accounting DB.
-        """)
+        """,
+    )
 
     parser.add_argument(
         "-p", "--path", dest="path", help="specify location of database file"

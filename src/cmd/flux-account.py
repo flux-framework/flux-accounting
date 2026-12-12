@@ -9,7 +9,6 @@
 #
 # SPDX-License-Identifier: LGPL-3.0
 ###############################################################
-import argparse
 import sys
 import logging
 import subprocess
@@ -19,7 +18,7 @@ from flux.constants import FLUX_USERID_UNKNOWN
 from fluxacct.database import create as c
 from fluxacct.database import paths, schema
 from fluxacct.policy import priorities as prio
-from fluxacct.util import INTEGER_MAX
+from fluxacct.util import ArgumentParser, INTEGER_MAX
 
 
 def add_path_arg(parser):
@@ -1813,10 +1812,13 @@ LOGGER = logging.getLogger("flux-account")
 @flux.util.CLIMain(LOGGER)
 def main():
 
-    parser = argparse.ArgumentParser(description="""
+    parser = ArgumentParser(
+        allow_abbrev=True,
+        description="""
         Description: Translate command line arguments into
         SQLite instructions for the Flux Accounting Database.
-        """)
+        """,
+    )
     subparsers = parser.add_subparsers(help="sub-command help", dest="subcommand")
     subparsers.required = True
 
