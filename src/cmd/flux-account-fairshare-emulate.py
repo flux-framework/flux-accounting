@@ -9,19 +9,22 @@
 #
 # SPDX-License-Identifier: LGPL-3.0
 ###############################################################
-import argparse
 import json
 import sys
 
 from fluxacct.policy import fairshare
+from fluxacct.util import ArgumentParser
 
 
 def main():
-    parser = argparse.ArgumentParser(description="""
+    parser = ArgumentParser(
+        allow_abbrev=True,
+        description="""
         Fair-share emulator: Calculate fair-share values from JSON input
         without requiring a database. Useful for testing fair-share scenarios
         and previewing changes before applying them to production.
-        """)
+        """,
+    )
 
     parser.add_argument(
         "-i",
@@ -29,6 +32,7 @@ def main():
         dest="input_file",
         required=True,
         help="path to input JSON file containing bank hierarchy, shares, and usage",
+        metavar="FILE",
     )
     parser.add_argument(
         "--json",

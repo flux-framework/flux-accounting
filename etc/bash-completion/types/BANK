@@ -1,0 +1,37 @@
+# Copyright 2026 Lawrence Livermore National Security, LLC
+# (c.f. AUTHORS, NOTICE.LLNS, COPYING)
+#
+# This file is part of the Flux resource manager framework.
+# For details, see https://github.com/flux-framework.
+#
+# SPDX-License-Identifier: LGPL-3.0
+#
+# Complete the value description BANK with the names of flux-accounting
+# banks. See flux-bash-completion(7).
+#
+# The flux-accounting commands that manage banks complete every active
+# bank. Other commands, such as flux submit --bank, and flux account
+# estimate-priority --bank, take the bank that the user's job is charged
+# to, so they complete only the banks in which the user has an active
+# association.
+_flux_type_BANK()
+{
+    local banks user
+
+    case "${_flux_chain[0]-} ${_flux_chain[1]-}" in
+    "account estimate-priority")
+        ;;
+    account\ *|account-*)
+        # Skip the header line of the output
+        banks=$(flux account list-banks -o "{bank}" 2>/dev/null |
+                tail -n +2)
+        COMPREPLY+=( $(compgen -W "$banks" -- "$_flux_cur") )
+        return 0
+        ;;
+    esac
+    user=$(id -un 2>/dev/null) || return 0
+    # The header line has "active" in its first column, so it is skipped
+    banks=$(flux account view-user -o "{active} {bank}" "$user" 2>/dev/null |
+            awk '$1 == 1 {print $2}')
+    COMPREPLY+=( $(compgen -W "$banks" -- "$_flux_cur") )
+}

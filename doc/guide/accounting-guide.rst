@@ -87,19 +87,32 @@ only run after the system instance is started.
 Shell Completion
 ================
 
-The ``flux-accounting`` package installs a bash completion drop-in that adds
-tab completion for ``flux account`` subcommands and their options. With
-flux-core version 0.92.0 or later, it works automatically wherever the ``flux``
-completion is loaded.
+The ``flux-accounting`` commands describe their command line to the ``flux``
+bash completion of flux-core, which completes their subcommands, options and
+values automatically. This requires a flux-core with automatic completion, as
+described in :core:man7:`flux-bash-completion`.
 
-To try the completion from a build tree, add the directory containing the
-``account`` drop-in to ``FLUX_BASH_COMPLETION_PATH``:
+The ``flux-accounting`` package installs these drop-in files in the flux-core
+bash completion directory:
+
+``auto/flux-accounting``
+  Lists the ``flux-accounting`` commands, so that they are completed
+  automatically.
+
+``types/BANK`` and ``types/PROJECT``
+  Complete the names of banks and projects, which the commands get from the
+  flux-accounting service. They apply to all commands, so that, for example,
+  ``flux submit --bank=<TAB>`` also completes bank names. The ``flux account``
+  commands complete every active bank, except ``estimate-priority``. Other
+  commands, such as ``flux submit``, complete only the banks in which the
+  user has an active association.
+
+To try the completion from a build tree, add its drop-in directory to
+``FLUX_BASH_COMPLETION_PATH``:
 
 .. code-block:: console
 
  $ export FLUX_BASH_COMPLETION_PATH=/path/to/flux-accounting/etc/bash-completion
-
-See :core:man7:`flux-bash-completion` for details about the drop-in interface.
 
 Once loaded, ``flux account <TAB>`` lists the available subcommands and
 ``flux account <subcommand> --<TAB>`` lists that subcommand's options.

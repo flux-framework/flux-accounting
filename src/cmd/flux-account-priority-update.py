@@ -9,7 +9,6 @@
 #
 # SPDX-License-Identifier: LGPL-3.0
 ###############################################################
-import argparse
 import sys
 import os
 import sqlite3
@@ -21,7 +20,7 @@ import flux
 
 from fluxacct.database import paths, schema
 from fluxacct.database import sql
-from fluxacct.util import INTEGER_MAX
+from fluxacct.util import ArgumentParser, INTEGER_MAX
 
 
 def set_db_loc(args):
@@ -207,10 +206,13 @@ def send_instance_owner_info():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="""
+    parser = ArgumentParser(
+        allow_abbrev=True,
+        description="""
         Description: Send a bulk update of user information from a
         flux-accounting database to the multi-factor priority plugin.
-        """)
+        """,
+    )
 
     parser.add_argument(
         "-p", "--path", dest="path", help="specify location of database file"

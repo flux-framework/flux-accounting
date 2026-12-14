@@ -9,7 +9,6 @@
 #
 # SPDX-License-Identifier: LGPL-3.0
 ###############################################################
-import argparse
 import logging
 import os
 import sqlite3
@@ -23,6 +22,7 @@ from fluxacct.database import create as c
 from fluxacct.database import paths, schema
 from fluxacct.policy import constants
 from fluxacct import util
+from fluxacct.util import ArgumentParser
 
 LOGGER = logging.getLogger(__name__)
 
@@ -412,7 +412,8 @@ def update_db(path, new_db):
 
 
 def main():
-    parser = argparse.ArgumentParser(
+    parser = ArgumentParser(
+        allow_abbrev=True,
         description="""
         Description: Update a flux-accounting database with any new tables or
         columns in any of the existing tables.
@@ -421,13 +422,18 @@ def main():
     )
 
     parser.add_argument(
-        "-p", "--path", dest="old_db", help="specify location of database file"
+        "-p",
+        "--path",
+        dest="old_db",
+        help="specify location of database file",
+        metavar="FILE",
     )
     parser.add_argument(
         "-n",
         "--new-db",
         dest="new_db",
         help="(testing only) specify location of new template database file",
+        metavar="FILE",
     )
     parser.add_argument(
         "-v",

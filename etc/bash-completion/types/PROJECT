@@ -1,0 +1,19 @@
+# Copyright 2026 Lawrence Livermore National Security, LLC
+# (c.f. AUTHORS, NOTICE.LLNS, COPYING)
+#
+# This file is part of the Flux resource manager framework.
+# For details, see https://github.com/flux-framework.
+#
+# SPDX-License-Identifier: LGPL-3.0
+#
+# Complete the value description PROJECT with the names of flux-accounting
+# projects. See flux-bash-completion(7).
+_flux_type_PROJECT()
+{
+    local projects
+    # Skip the header line of the output, and the "*" project, which
+    # matches any project
+    projects=$(flux account list-projects -o "{project}" 2>/dev/null |
+               tail -n +2 | grep -v "^\*$")
+    COMPREPLY+=( $(compgen -W "$projects" -- "$_flux_cur") )
+}
