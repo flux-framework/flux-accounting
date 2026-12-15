@@ -20,6 +20,9 @@ from fluxacct.database import schema
 from fluxacct.util import with_cursor
 from fluxacct.database import sql
 from fluxacct.formatting import formatters as fmt
+from fluxacct.jobs.calculators.base import calc_bank_usage_tree
+from fluxacct.jobs.calculators.continuous import ContinuousDecayCalculator
+from fluxacct.jobs.calculators.periodic import PeriodicUsageCalculator
 from flux.util import parse_fsd
 
 LOGGER = logging.getLogger(__name__)
@@ -202,11 +205,94 @@ def export_db_as_fairshare_json(conn, cursor):
     return json.dumps({"root": root_node}, indent=2)
 
 
-def populate_db(conn, csv_file, columns_included=None):
+def initialize_association_usage(cur, associations, now=None):
+    """
+    Insert association data into tables related to job usage.
+
+    An association with a nonzero job_usage gets a checkpoint of the current
+    time so that jobs already reflected in that total are not counted again.
+    In periodic decay mode, a missing current bin (period 0) receives the
+    portion of that total not represented in historical bins. Existing rows
+    are left untouched. The caller manages the transaction.
+
+    Args:
+        cur: The SQLite Cursor object.
+        associations: A sequence of (username, userid, bank, job_usage)
+            records.
+        now: Timestamp for new checkpoints that have existing usage.
+    """
+    if not associations:
+        return
+
+    continuous = get_decay_method(cur) == "continuous"
+    if now is None:
+        now = time.time()
+    cur.executemany(
+        """
+        INSERT INTO job_usage_factor_table
+            (username, userid, bank, last_job_timestamp)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT (username, bank) DO NOTHING
+        """,
+        (
+            (username, userid, bank, now if job_usage else 0.0)
+            for username, userid, bank, job_usage in associations
+        ),
+    )
+    if continuous:
+        return
+
+    reset_period = cur.execute(
+        "SELECT value FROM config_table WHERE key='priority_usage_reset_period'"
+    ).fetchone()
+    half_life = cur.execute(
+        "SELECT value FROM config_table WHERE key='priority_decay_half_life'"
+    ).fetchone()
+    num_periods = 4
+    if reset_period and half_life:
+        configured_periods = int(float(reset_period[0]) / float(half_life[0]))
+        if configured_periods > 0:
+            num_periods = configured_periods
+
+    cur.executemany(
+        """
+        INSERT INTO job_usage_per_association_table
+            (username, userid, bank, period, value)
+        SELECT ?, ?, ?, 0, ? - TOTAL(value)
+        FROM job_usage_per_association_table
+        WHERE username=? AND bank=? AND period > 0
+        ON CONFLICT (username, bank, period) DO NOTHING
+        """,
+        (
+            (username, userid, bank, job_usage, username, bank)
+            for username, userid, bank, job_usage in associations
+        ),
+    )
+    cur.executemany(
+        """
+        INSERT INTO job_usage_per_association_table
+            (username, userid, bank, period, value)
+        VALUES (?, ?, ?, ?, 0.0)
+        ON CONFLICT (username, bank, period) DO NOTHING
+        """,
+        (
+            (username, userid, bank, period)
+            for username, userid, bank, _ in associations
+            for period in range(1, num_periods)
+        ),
+    )
+
+
+@with_cursor
+def populate_db(conn, cur, csv_file, columns_included=None):
     """
     Populate an existing table from a single .csv file with an option
     to specify columns to include. The .csv file must have the column names in
     the first line to indicate which columns to insert into the table.
+
+    Importing association_table also initializes job usage tracking for each
+    imported association (see initialize_association_usage()). All inserts
+    happen in a single transaction that is rolled back on any error.
 
     Args:
         csv_file: Path to the .csv file. The name of the .csv file must match the
@@ -219,9 +305,7 @@ def populate_db(conn, csv_file, columns_included=None):
         ValueError: If the table derived from the .csv file name does not match
             any of the tables in the flux-accounting DB.
     """
-    try:
-        cur = conn.cursor()
-
+    with conn:
         # extract table name from .csv filename; check if it exists in DB
         table_name = csv_file.split("/")[-1].replace(".csv", "")
         cur.execute("SELECT name FROM sqlite_master WHERE type='table';")
@@ -232,6 +316,14 @@ def populate_db(conn, csv_file, columns_included=None):
                 f'pop-db: table "{table_name}" does not exist in the database'
             )
 
+        associations = []
+        association_inserts = []
+        if table_name == "association_table":
+            # map each column name to its default value
+            defaults = {
+                col[1]: col[4]
+                for col in cur.execute("PRAGMA table_info(association_table)")
+            }
         with open(csv_file, "r", newline="") as file:
             reader = csv.reader(file)
             all_columns = next(reader)  # column names
@@ -257,15 +349,46 @@ def populate_db(conn, csv_file, columns_included=None):
                         f"VALUES ({', '.join(['?' for _ in vals_to_insert])})"
                     )
 
-                    # execute the insertion with only the non-empty values
-                    cur.execute(insert_sql, vals_to_insert)
+                    if table_name == "association_table":
+                        association_inserts.append((insert_sql, vals_to_insert))
+                        # fill in omitted columns with their schema defaults
+                        values = {
+                            **defaults,
+                            **{col.lower(): val for col, val in column_value_pairs},
+                        }
+                        associations.append(
+                            (
+                                values["username"],
+                                values["userid"],
+                                values["bank"],
+                                float(values["job_usage"]),
+                            )
+                        )
+                    else:
+                        cur.execute(insert_sql, vals_to_insert)
 
-        conn.commit()
-    except sqlite3.OperationalError as exc:
-        # roll back any changes made to the DB while trying to populate it before
-        # raising an exception to the flux-accounting service
-        conn.rollback()
-        raise sqlite3.OperationalError(exc)
+        if associations:
+            now = None
+            if any(record[3] for record in associations):
+                # Importing seeded usage must share the decay update's transaction.
+                if not conn.in_transaction:
+                    cur.execute("BEGIN IMMEDIATE")
+                now = time.time()
+                if get_decay_method(cur) == "continuous":
+                    calculator = ContinuousDecayCalculator(conn)
+                else:
+                    calculator = PeriodicUsageCalculator(conn)
+                calculator.advance_decay_for_import(now)
+
+            for insert_sql, vals_to_insert in association_inserts:
+                cur.execute(insert_sql, vals_to_insert)
+            initialize_association_usage(cur, associations, now=now)
+            if now is not None:
+                root = cur.execute(
+                    "SELECT bank FROM bank_table WHERE parent_bank=''"
+                ).fetchone()
+                if root:
+                    calc_bank_usage_tree(cur, root[0])
 
 
 @with_cursor

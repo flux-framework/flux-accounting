@@ -11,7 +11,7 @@ export TEST_UNDER_FLUX_SCHED_SIMPLE_MODE="limited=1"
 test_under_flux 1 job -Slog-stderr-level=1
 
 test_expect_success 'create flux-accounting DB' '
-	flux account -p $(pwd)/FluxAccountingTest.db create-db
+	flux account -p "${DB_PATH}" create-db --decay-method=periodic
 '
 
 test_expect_success 'start flux-accounting service' '
@@ -77,6 +77,68 @@ test_expect_success 'populate association_table' '
 test_expect_success 'check database hierarchy to make sure new users were added' '
 	flux account view-bank root -t > db_hierarchy_new_users.test &&
 	test_cmp ${EXPECTED_FILES}/db_hierarchy_new_users.expected db_hierarchy_new_users.test
+'
+
+test_expect_success 'an imported association accrues completed job usage once' '
+	flux python - "${DB_PATH}" <<-EOF &&
+	import json
+	import sqlite3
+	import sys
+	import time
+
+	resources = {
+	    "version": 1,
+	    "execution": {
+	        "R_lite": [{"rank": "0", "children": {"core": "0"}}],
+	        "starttime": 0,
+	        "expiration": 0,
+	        "nodelist": ["fluke[0]"],
+	    },
+	}
+	now = time.time()
+	with sqlite3.connect(sys.argv[1]) as conn:
+	    conn.execute(
+	        "INSERT INTO jobs "
+	        "(id, userid, bank, t_submit, t_run, t_inactive, ranks, R, jobspec) "
+	        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+	        (1, 1000, "A", now - 100, now - 100, now, "0",
+	         json.dumps(resources), "{}"),
+	    )
+	EOF
+	for _ in 1 2; do
+		flux account-update-usage -p "${DB_PATH}" &&
+		flux account view-user user1000 >user1000.json &&
+		jq -e ".[0].job_usage == 100" user1000.json || return 1
+	done
+'
+
+test_expect_success 'a duplicate rolls back the association import' '
+	cat <<-EOF >association_table.csv &&
+	creation_time,username,userid,bank,default_bank
+	0,rollback_user,1010,A,A
+	0,user1000,1000,A,A
+	EOF
+	test_must_fail flux account pop-db -c association_table.csv >duplicate.out 2>&1 &&
+	grep "UNIQUE constraint failed" duplicate.out &&
+	cat <<-EOF >association_table.csv &&
+	creation_time,username,userid,bank,default_bank
+	0,after_rollback,1011,A,A
+	EOF
+	flux account pop-db -c association_table.csv &&
+	flux python - "${DB_PATH}" <<-EOF
+	import sqlite3
+	import sys
+
+	conn = sqlite3.connect(sys.argv[1])
+	for table in (
+	    "association_table", "job_usage_factor_table",
+	    "job_usage_per_association_table",
+	):
+	    rows = conn.execute(
+	        f"SELECT 1 FROM {table} WHERE username=?", ("rollback_user",)
+	    ).fetchall()
+	    assert not rows, table
+	EOF
 '
 
 test_expect_success 'shut down flux-accounting service' '

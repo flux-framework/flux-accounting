@@ -12,8 +12,10 @@
 import unittest
 import os
 import sqlite3
+import tempfile
 import time
 import ast
+from pathlib import Path
 from unittest.mock import patch
 
 from fluxacct.database import create as c
@@ -142,6 +144,54 @@ class TestAccountingCLI(unittest.TestCase):
             fetch_rows(last_job_timestamps_query), last_job_timestamps_before
         )
         self.assertEqual(fetch_rows(half_life_periods_query), half_life_periods_before)
+
+    # change the usage reset period to 45 minutes, which results in a total of 3
+    # bins per-association
+    @patch("builtins.input", return_value="y")
+    def test_10_edit_configs_4(self, mock_input):
+        d.edit_config(conn, ["priority_usage_reset_period=45m"])
+        result = d.list_configs(conn)
+        self.assertIn("priority_usage_reset_period | 2700", result)
+        self.assertIn("priority_decay_half_life    | 900", result)
+
+    # associations imported with pop-db get the configured number of bins; a
+    # nonzero job_usage is kept in the current bin and starts a new checkpoint
+    def test_11_imported_associations_get_usage_bins(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            csv_path = Path(tmpdir) / "association_table.csv"
+            csv_path.write_text(
+                "creation_time,username,userid,bank,default_bank,job_usage\n"
+                "0,imported,50002,A,A,\n"
+                "0,seeded,50003,A,A,400\n",
+                encoding="utf-8",
+            )
+            with patch("time.time", return_value=1100.0):
+                d.populate_db(conn, str(csv_path))
+
+        checkpoints = cur.execute("""
+            SELECT username, userid, last_job_timestamp FROM job_usage_factor_table
+            WHERE username IN ('imported', 'seeded') ORDER BY username
+            """).fetchall()
+        self.assertEqual(
+            [tuple(row) for row in checkpoints],
+            [("imported", 50002, 0.0), ("seeded", 50003, 1100.0)],
+        )
+        bins = cur.execute("""
+            SELECT username, userid, period, value
+            FROM job_usage_per_association_table
+            WHERE username IN ('imported', 'seeded') ORDER BY username, period
+            """).fetchall()
+        self.assertEqual(
+            [tuple(row) for row in bins],
+            [
+                ("imported", 50002, 0, 0.0),
+                ("imported", 50002, 1, 0.0),
+                ("imported", 50002, 2, 0.0),
+                ("seeded", 50003, 0, 400.0),
+                ("seeded", 50003, 1, 0.0),
+                ("seeded", 50003, 2, 0.0),
+            ],
+        )
 
     # remove database and log file
     @classmethod
