@@ -642,13 +642,17 @@ def edit_user(conn, cur, username, bank=None, **kwargs):
                         clear_queues(conn, cur, username, bank)
                     elif field == "projects":
                         clear_projects(conn, cur, username, bank)
-                    elif field in ("max_nodes", "max_cores"):
-                        # set value to max integer
-                        update_stmt = (
-                            f"UPDATE association_table SET "
-                            f"{field}={INTEGER_MAX} WHERE username=?"
+                    elif field in ("max_nodes", "max_cores", "userid"):
+                        default = (
+                            schema.DEFAULT_ASSOCIATION_USERID
+                            if field == "userid"
+                            else INTEGER_MAX
                         )
-                        tup = (username,)
+                        update_stmt = (
+                            "UPDATE association_table "
+                            f"SET {field}=? WHERE username=?"
+                        )
+                        tup = (default, username)
 
                         if bank is not None:
                             update_stmt += " AND bank=?"
@@ -687,8 +691,18 @@ def edit_user(conn, cur, username, bank=None, **kwargs):
             # keep the usage-factor records and periodic usage bins consistent
             # with association_table; job usage updates find jobs by userid
             for table in ("job_usage_factor_table", "job_usage_per_association_table"):
-                update_stmt = f"UPDATE {table} SET userid=? WHERE username=?"
-                tup = (updates["userid"], username)
+                update_stmt = f"""
+                UPDATE {table}
+                SET userid = (
+                    SELECT a.userid FROM association_table a
+                    WHERE a.username = {table}.username AND a.bank = {table}.bank
+                )
+                WHERE EXISTS (
+                    SELECT 1 FROM association_table a
+                    WHERE a.username = {table}.username AND a.bank = {table}.bank
+                )
+                AND username=?"""
+                tup = (username,)
                 if bank is not None:
                     update_stmt += " AND bank=?"
                     tup = tup + (bank,)
