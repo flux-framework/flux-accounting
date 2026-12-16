@@ -776,42 +776,40 @@ def edit_all_users(conn, cur, **kwargs):
 
     if add_queue and delete_queue and (add_queue == delete_queue):
         raise ValueError("cannot pass queue to both --add-queue and --delete-queue")
-    if add_queue or delete_queue:
-        modify_queues(conn, cur, add_queue=add_queue, delete_queue=delete_queue)
 
-    reset_statements = []
-    reset_values = []
+    with conn:
+        if add_queue or delete_queue:
+            modify_queues(conn, cur, add_queue=add_queue, delete_queue=delete_queue)
 
-    for field, value in updates.items():
-        if str(value) == "-1":
-            if field == "default_bank":
-                raise ValueError(
-                    "default bank cannot be reset with -1; please specify a value"
-                )
-            if field == "projects":
-                # the "projects" column needs to keep the global default project "*" for
-                # every association
-                reset_statements.append(f"projects='*'")
-            elif field == "queues":
-                reset_statements.append(f"queues=''")
+        assignments = []
+        params = []
+
+        for field, value in updates.items():
+            if str(value) == "-1":
+                if field == "default_bank":
+                    raise ValueError(
+                        "default bank cannot be reset with -1; please specify a value"
+                    )
+                if field == "projects":
+                    # keep the global default project "*" for every association
+                    assignments.append("projects='*'")
+                elif field == "queues":
+                    assignments.append("queues=''")
+                else:
+                    assignments.append(f"{field}=NULL")
             else:
-                reset_statements.append(f"{field}=NULL")
-        else:
-            if field == "queues":
-                validate_queue(cur, queues=value)
-            elif field == "projects":
-                updates[field] = validate_project(cur, projects=value)
-            reset_statements.append(f"{field}=?")
-            reset_values.append(updates[field])
+                if field == "queues":
+                    validate_queue(cur, queues=value)
+                elif field == "projects":
+                    value = validate_project(cur, projects=value)
+                assignments.append(f"{field}=?")
+                params.append(value)
 
-    # combine everything into a single UPDATE statement
-    if reset_statements:
-        stmt = f"UPDATE association_table SET {', '.join(reset_statements)}"
-        cur.execute(stmt, reset_values)
-        # update mod_time
-        cur.execute("UPDATE association_table SET mod_time=?", (int(time.time()),))
-
-    conn.commit()
+        if assignments:
+            assignments.append("mod_time=?")
+            params.append(int(time.time()))
+            stmt = f"UPDATE association_table SET {', '.join(assignments)}"
+            cur.execute(stmt, params)
 
     return 0
 

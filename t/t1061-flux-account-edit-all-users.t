@@ -57,6 +57,18 @@ test_expect_success 'call edit-all-users with an invalid field' '
 	grep "unrecognized arguments: --foo=bar" bad_arg.error
 '
 
+test_expect_success 'edit-all-users rolls back queue edits on project validation failure' '
+	flux account list-users --fields=username,queues > queues_before.out &&
+	test_must_fail flux account edit-all-users --add-queue=bronze --projects=nosuch \
+		> invalid_project.error 2>&1 &&
+	grep "project nosuch does not exist in project_table" invalid_project.error &&
+	flux account list-users --fields=username,queues > queues_after_error.out &&
+	flux account add-project special_project &&
+	flux account list-users --fields=username,queues > queues_after_commit.out &&
+	test_cmp queues_before.out queues_after_error.out &&
+	test_cmp queues_before.out queues_after_commit.out
+'
+
 test_expect_success 'edit the bank for every association' '
 	flux account edit-all-users --bank=B &&
 	flux account list-users -o "{username:<8} | {bank:<8}" > new_bank.test &&
