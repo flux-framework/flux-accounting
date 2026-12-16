@@ -91,6 +91,23 @@ def _require_no_associations(cur, bank):
         )
 
 
+def _require_parent_outside_subtree(cur, bank, parent_bank):
+    cur.execute(
+        """
+        WITH RECURSIVE subtree(bank) AS (
+            SELECT bank FROM bank_table WHERE bank=?
+            UNION
+            SELECT b.bank FROM bank_table b
+            JOIN subtree s ON b.parent_bank = s.bank
+        )
+        SELECT 1 FROM subtree WHERE bank=? LIMIT 1
+        """,
+        (bank, parent_bank),
+    )
+    if cur.fetchone() is not None:
+        raise ValueError("a bank cannot be moved under itself or one of its sub-banks")
+
+
 ###############################################################
 #                                                             #
 #                   Subcommand Functions                      #
@@ -402,6 +419,7 @@ def edit_bank(
             validate_parent_bank(cur, parent_bank)
         except ValueError as bad_parent_bank:
             raise ValueError(f"parent bank {bad_parent_bank} not found in bank table")
+        _require_parent_outside_subtree(cur, bank, parent_bank)
         _require_no_associations(cur, parent_bank)
 
     editable_fields = [
