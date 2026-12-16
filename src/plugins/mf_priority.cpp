@@ -1423,18 +1423,23 @@ static int validate_cb (flux_plugin_t *p,
                                            "unable to count resources for "
                                            "job");
         }
-        // look up queue in queues map to see if it has a defined
-        // max_sched_nodes_per_association limit
-        if (queues.find (queue_str) != queues.end ()) {
-            int queue_max_nodes = queues[queue_str].max_sched_nodes_per_assoc;
-            if (job.nnodes () > queue_max_nodes) {
-                // the job size is greater than the max nodes per-association limit
-                // configured for this queue; reject the job
+        // reject jobs that cannot fit within the queue's per-association caps
+        auto qit = queues.find (queue_str);
+        if (qit != queues.end ()) {
+            const Queue &q = qit->second;
+            if (job.nnodes () > q.max_sched_nodes_per_assoc) {
                 return flux_jobtap_reject_job (p,
                                                args,
-                                               MSG_QUEUE_MRES,
+                                               MSG_QUEUE_MNODES,
                                                job.nnodes (),
-                                               queue_max_nodes);
+                                               q.max_sched_nodes_per_assoc);
+            }
+            if (job.ncores () > q.max_sched_cores_per_assoc) {
+                return flux_jobtap_reject_job (p,
+                                               args,
+                                               MSG_QUEUE_MCORES,
+                                               job.ncores (),
+                                               q.max_sched_cores_per_assoc);
             }
         }
         if ((job.nnodes () > a->max_nodes) || (job.ncores () > a->max_cores)) {
