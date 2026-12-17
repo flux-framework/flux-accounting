@@ -64,9 +64,12 @@ enum priority_weight_default {
   "queue \"%s\" not valid for user; valid queues for user: %s"
 #define MSG_INVALID_PROJECT \
   "project \"%s\" not valid for user; valid projects for user: %s"
-#define MSG_QUEUE_MRES \
+#define MSG_QUEUE_MNODES \
   "job size (%i node(s)) is greater than max resources limit configured for " \
   "queue (%i node(s))"
+#define MSG_QUEUE_MCORES \
+  "job size (%i core(s)) is greater than max resources limit configured for " \
+  "queue (%i core(s))"
 #define MSG_ASSOC_MRES \
   "job size (%i node(s), %i core(s)) is greater than max resources limits " \
   "configured for association (%i node(s), %i core(s))"

@@ -49,6 +49,9 @@ The soft limits in flux-accounting are composed of:
   The max number of cores an association can have across all of their jobs in
   SCHED state or RUN state in a queue at any given time.
 
+The priority plugin rejects a job at submission if its own node or core
+request exceeds the corresponding per-association queue limit.
+
 .. note::
     For more details on the difference between an active job and a running job,
     see the `virtual states`_ section of RFC 21.

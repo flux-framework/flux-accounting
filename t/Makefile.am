@@ -138,6 +138,7 @@ TESTSCRIPTS = \
 	t1117-issue1030.t \
 	t1118-mf-priority-resource-recount.t \
 	t1119-mf-priority-held-job-tracking.t \
+	t1120-issue1053.t \
 	t5000-valgrind.t \
 	python/t1000-example.py \
 	python/t1001_db.py \
