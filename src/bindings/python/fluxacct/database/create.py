@@ -92,13 +92,13 @@ def create_db(
 
     # Association Table
     LOGGER.info("Creating association_table in DB...")
-    conn.execute("""
+    conn.execute(f"""
             CREATE TABLE IF NOT EXISTS association_table (
                 creation_time    bigint(20)                         NOT NULL,
                 mod_time         bigint(20)  DEFAULT 0              NOT NULL,
                 active           int(11)     DEFAULT 1              NOT NULL,
                 username         tinytext                           NOT NULL,
-                userid           int(11)     DEFAULT 65534          NOT NULL,
+                userid           int(11)     DEFAULT {schema.DEFAULT_ASSOCIATION_USERID}          NOT NULL,
                 bank             tinytext                           NOT NULL,
                 default_bank     tinytext                           NOT NULL,
                 shares           int(11)     DEFAULT 1              NOT NULL    ON CONFLICT REPLACE DEFAULT 1,

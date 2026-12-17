@@ -8,6 +8,7 @@
 # SPDX-License-Identifier: LGPL-3.0
 ###############################################################
 DB_SCHEMA_VERSION = 41
+DEFAULT_ASSOCIATION_USERID = 65534
 
 # flux-accounting DB table column names
 ASSOCIATION_TABLE = [

@@ -26,7 +26,7 @@ class TestAccountingCLI(unittest.TestCase):
     def setUpClass(self):
         # create test accounting database
         self.dbname = f"TestDB_{os.path.basename(__file__)[:5]}_{round(time.time())}.db"
-        c.create_db(self.dbname)
+        c.create_db(self.dbname, decay_method="periodic")
         global conn
         global cur
 
@@ -136,6 +136,37 @@ class TestAccountingCLI(unittest.TestCase):
                 add_queue="queue_1",
                 delete_queue="queue_1",
             )
+
+    def test_09_edit_userid_updates_association_usage(self):
+        b.add_bank(conn, "B", 1, "root")
+        b.add_bank(conn, "C", 1, "root")
+        for bank, userid in (("A", 50002), ("B", 50003), ("C", 50004)):
+            u.add_user(conn, username="user2", bank=bank, uid=userid)
+        u.delete_user(conn, username="user2", bank="C", force=True)
+
+        for bank, userid, expected in (
+            ("A", "50005", [("A", 50005), ("B", 50003)]),
+            ("A", "-1", [("A", 65534), ("B", 50003)]),
+            (None, "-1", [("A", 65534), ("B", 65534)]),
+        ):
+            u.edit_user(conn, username="user2", bank=bank, userid=userid)
+            for table in (
+                "association_table",
+                "job_usage_factor_table",
+                "job_usage_per_association_table",
+            ):
+                with self.subTest(bank=bank, userid=userid, table=table):
+                    rows = cur.execute(
+                        f"""
+                        SELECT DISTINCT bank, userid FROM {table}
+                        WHERE username=? ORDER BY bank, userid
+                        """,
+                        ("user2",),
+                    )
+                    expected_rows = expected
+                    if table != "association_table":
+                        expected_rows = expected + [("C", 50004)]
+                    self.assertEqual([tuple(row) for row in rows], expected_rows)
 
     # remove database and log file
     @classmethod
