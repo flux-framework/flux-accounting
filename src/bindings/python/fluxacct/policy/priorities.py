@@ -169,6 +169,80 @@ def initialize_queues(cur, queue=None):
     return queues
 
 
+def accounting_rpc(handle, method, payload):
+    """
+    Call a method of the flux-accounting service and return its result,
+    decoded from JSON.
+    """
+    payload = {"format": "", "json": True, **payload}
+    result = handle.rpc(f"accounting.{method}", payload).get()[method]
+    return json.loads(result)
+
+
+def fetch_banks(handle, bank=None):
+    """
+    Return a dict of Bank objects, keyed by bank name, from the
+    flux-accounting service.
+
+    Args:
+        handle: a Flux handle.
+        bank: if set, only return this bank.
+    """
+    rows = accounting_rpc(
+        handle, "list_banks", {"fields": "bank,priority", "inactive": True}
+    )
+    banks = {
+        row["bank"]: Bank(name=row["bank"], priority=row["priority"])
+        for row in rows
+        if bank is None or row["bank"] == bank
+    }
+    if not banks:
+        raise ValueError(f"could not find entry for {bank} in bank_table")
+    return banks
+
+
+def fetch_queues(handle, queue=None):
+    """
+    Return a dict of Queue objects, keyed by queue name, from the
+    flux-accounting service. Queues are optional, so the dict may be empty.
+
+    Args:
+        handle: a Flux handle.
+        queue: if set, only return this queue.
+    """
+    try:
+        rows = accounting_rpc(handle, "list_queues", {"fields": "queue,priority"})
+    except OSError as exc:
+        # the service returns this error from AccountingFormatter when there
+        # are no queues
+        if "no results found" in str(exc):
+            return {}
+        raise
+    return {
+        row["queue"]: Queue(name=row["queue"], priority=row["priority"])
+        for row in rows
+        if queue is None or row["queue"] == queue
+    }
+
+
+def check_association(handle, username, bank=None):
+    """
+    Raise ValueError if username has no association in the flux-accounting
+    service, or none in bank if bank is set.
+    """
+    try:
+        rows = accounting_rpc(
+            handle, "view_user", {"username": username, "fields": "bank"}
+        )
+    except OSError as exc:
+        # view_user returns this error when the user has no association
+        if "not found in association_table" not in str(exc):
+            raise
+        rows = []
+    if not any(bank is None or row["bank"] == bank for row in rows):
+        raise ValueError(f"could not find entry for {username} in association_table")
+
+
 def as_format_string(column_names, rows, format_string):
     """
     Format a list of rows (as lists) using a format string and column names.
@@ -385,9 +459,30 @@ def estimate_priority_succeeded(rows):
     return any(row.get("priority") is not None for row in rows)
 
 
+def client_job_priorities(handle, username, bank=None, queue=None, **kwargs):
+    """
+    List a breakdown of job priorities for the "jobs" command, run by the
+    user. Get the bank and queue priorities and the factor weights from the
+    flux-accounting service.
+    """
+    check_association(handle, username, bank)
+    banks = fetch_banks(handle, bank)
+    queues = fetch_queues(handle, queue)
+    priority_weights = {
+        row["factor"]: row["weight"]
+        for row in accounting_rpc(handle, "list_factors", {})
+    }
+    return job_priorities(
+        handle, username, banks, queues, priority_weights, bank, queue, **kwargs
+    )
+
+
 def job_priorities(
-    conn,
+    handle,
     username,
+    banks,
+    queues,
+    priority_weights,
     bank=None,
     queue=None,
     format_string=None,
@@ -400,9 +495,16 @@ def job_priorities(
     """
     List a breakdown for the priority calculation for every active job for a given
     username. Filter the user's jobs by bank and/or by queue.
+
+    Jobs are listed with the credentials of handle, so job-list applies its
+    access policy (e.g. access.private-mode) to that user.
+
     Args:
-        conn: the SQLite Connection object.
+        handle: a Flux handle.
         username: the username of the association.
+        banks: a dict of Bank objects, keyed by bank name.
+        queues: a dict of Queue objects, keyed by queue name.
+        priority_weights: a dict of the integer weight of each priority factor.
         bank: filter jobs by a bank.
         queue: filter jobs by a queue.
         format_string: optional format string for custom output.
@@ -410,19 +512,6 @@ def job_priorities(
         max_entries: the maximum number of job records to return.
         since: filter jobs that have become inactive since a certain timestamp.
     """
-    handle = flux.Flux()
-    cur = conn.cursor()
-
-    # initialize all associations that have the username passed in and the
-    # priority associated with any banks or queues (if no bank or queue is
-    # passed in, *every* bank and queue's priority will be fetched)
-    associations = initialize_associations(cur, username, bank)
-    banks = initialize_banks(cur, bank)
-    queues = initialize_queues(cur, queue)
-    # fetch integer weight associated with each priority factor
-    factors = list_factors(conn, json_fmt=True)
-    priority_weights = {item["factor"]: item["weight"] for item in json.loads(factors)}
-
     # convert a potential string timestamp (e.g. "2025-05-20 08:00:00") to a
     # seconds-since-epoch timestamp
     since = float(util.parse_timestamp(since))

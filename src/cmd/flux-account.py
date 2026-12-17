@@ -1767,6 +1767,23 @@ def select_accounting_function(args, parser):
             sys.exit(1)
         return
 
+    if args.func == "jobs":
+        print(
+            prio.client_job_priorities(
+                flux.Flux(),
+                username=args.username,
+                bank=args.bank,
+                queue=args.queue,
+                format_string=args.format,
+                filters=args.filter,
+                max_entries=args.count,
+                since=args.since,
+                jobids=args.jobids,
+                verbose=args.verbose,
+            )
+        )
+        return
+
     # map each command to the corresponding accounting RPC call
     func_map = {
         "view_user": "accounting.view_user",
@@ -1797,7 +1814,6 @@ def select_accounting_function(args, parser):
         "edit_factor": "accounting.edit_factor",
         "list_factors": "accounting.list_factors",
         "reset_factors": "accounting.reset_factors",
-        "jobs": "accounting.jobs",
         "show_usage": "accounting.show_usage",
         "edit_all_users": "accounting.edit_all_users",
         "sync_userids": "accounting.sync_userids",
