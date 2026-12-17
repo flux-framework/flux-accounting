@@ -18,6 +18,10 @@ DESCRIPTION
 :program:`flux account jobs` will output a breakdown of an association's job's
 priority calculations. Jobs can be filtered by bank or by queue.
 
+Jobs are listed with the credentials of the user running the command, so
+the instance's access policy applies. For example, when
+``access.private-mode`` is enabled, a guest can only list their own jobs.
+
 .. option:: --bank=BANK
 
     Filter to only output jobs that have run under a specific bank.

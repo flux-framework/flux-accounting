@@ -188,7 +188,6 @@ class AccountingService:
             "list_users",
             "view_factor",
             "list_factors",
-            "jobs",
             "show_usage",
             "view_usage_report",
             "view_config",
@@ -661,24 +660,6 @@ class AccountingService:
         val = prio.reset_factors(self.conn)
 
         payload = {"reset_factors": val}
-
-        handle.respond(msg, payload)
-
-    def jobs(self, handle, watcher, msg, arg):
-        val = prio.job_priorities(
-            conn=self.conn,
-            username=msg.payload["username"],
-            bank=msg.payload.get("bank"),
-            queue=msg.payload.get("queue"),
-            format_string=msg.payload.get("format"),
-            filters=msg.payload.get("filter"),
-            max_entries=msg.payload.get("count"),
-            since=msg.payload.get("since"),
-            jobids=msg.payload.get("jobids"),
-            verbose=msg.payload.get("verbose"),
-        )
-
-        payload = {"jobs": val}
 
         handle.respond(msg, payload)
 
