@@ -9,7 +9,10 @@
 #
 # SPDX-License-Identifier: LGPL-3.0
 ###############################################################
+import json
+import re
 import signal
+import string
 import sys
 import sqlite3
 import os
@@ -57,6 +60,102 @@ def background():
     if pid > 0:
         # exit first parent
         sys.exit(0)
+
+
+# Limits on format strings sent by a client. The service renders format
+# strings on behalf of the client, so a huge width (e.g.
+# "{username:>3000000000}") or many wide fields would let any user make the
+# service build a huge string and run out of memory. These checks are a
+# stopgap until formatting moves to the client (see issue #1058).
+MAX_FORMAT_WIDTH = 256
+MAX_FORMAT_LENGTH = 1024
+
+
+def check_format_string(format_string):
+    """
+    Check a client-supplied format string before the service renders it.
+
+    Raises:
+        ValueError: the format string is not a string, is malformed, is
+            longer than MAX_FORMAT_LENGTH, uses a nested replacement field
+            in a format spec, requests a field width or precision larger
+            than MAX_FORMAT_WIDTH, or has widths that add up to more than
+            MAX_FORMAT_LENGTH.
+    """
+    if not isinstance(format_string, str):
+        raise ValueError("format must be a string")
+    if len(format_string) > MAX_FORMAT_LENGTH:
+        raise ValueError(f"format may not exceed {MAX_FORMAT_LENGTH} characters")
+    try:
+        parsed = list(string.Formatter().parse(format_string))
+    except ValueError as exc:
+        raise ValueError(f"invalid format string: {exc}") from exc
+    total = 0
+    for _, field, spec, _ in parsed:
+        if field is None or not spec:
+            continue
+        # a nested field such as "{username:{userid}}" takes its width from
+        # the data, which defeats the width check below
+        if "{" in spec:
+            raise ValueError("nested replacement fields are not allowed in format")
+        # check every number in the spec rather than parsing it, so a spec
+        # that a parser does not understand cannot skip the check
+        for num in re.findall(r"\d+", spec):
+            if len(num.lstrip("0")) > 3 or int(num) > MAX_FORMAT_WIDTH:
+                raise ValueError(
+                    f"field width and precision in format may not exceed "
+                    f"{MAX_FORMAT_WIDTH}"
+                )
+            total += int(num)
+    # many fields of an allowed width can still add up to a huge row
+    if total > MAX_FORMAT_LENGTH:
+        raise ValueError(
+            f"field widths in format may not add up to more than "
+            f"{MAX_FORMAT_LENGTH}"
+        )
+
+
+def safe_error_string(errstr):
+    """
+    Return errstr in a form that can always be encoded as UTF-8.
+
+    Error messages often quote client-supplied values, and a JSON payload can
+    carry a lone surrogate (e.g. "\\ud800") that cannot be encoded as UTF-8.
+    """
+    return str(errstr).encode("utf-8", errors="backslashreplace").decode("utf-8")
+
+
+def check_payload(msg):
+    """
+    Check that the payload of msg, if any, is a JSON object, and check any
+    format string in it.
+
+    Raises:
+        ValueError: the payload is not a JSON object or has a bad format.
+    """
+    payload_str = msg.payload_str
+    # some requests, e.g. shutdown_service, carry no payload
+    if payload_str is None:
+        return
+    try:
+        payload = json.loads(payload_str)
+    except ValueError as exc:
+        raise ValueError(f"payload is not valid JSON: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("payload must be a JSON object")
+    if payload.get("format"):
+        check_format_string(payload["format"])
+
+
+def respond_error(handle, msg, errstr):
+    """
+    Respond to msg with an error. Never raise, since an exception raised out
+    of a message handler stops the reactor.
+    """
+    try:
+        handle.respond_error(msg, 0, safe_error_string(errstr))
+    except Exception:  # pylint: disable=broad-except
+        LOGGER.exception("failed to respond to request")
 
 
 # pylint: disable=broad-except, too-many-public-methods
@@ -126,7 +225,7 @@ class AccountingService:
 
         for name in general_endpoints:
             watcher = self.handle.msg_watcher_create(
-                getattr(self, name), FLUX_MSGTYPE_REQUEST, f"accounting.{name}", self
+                self.guarded(name), FLUX_MSGTYPE_REQUEST, f"accounting.{name}", self
             )
             self.handle.msg_handler_allow_rolemask(
                 watcher.handle, flux.constants.FLUX_ROLE_USER
@@ -135,8 +234,34 @@ class AccountingService:
 
         for name in privileged_endpoints:
             self.handle.msg_watcher_create(
-                getattr(self, name), FLUX_MSGTYPE_REQUEST, f"accounting.{name}", self
+                self.guarded(name), FLUX_MSGTYPE_REQUEST, f"accounting.{name}", self
             ).start()
+
+    def guarded(self, name):
+        """
+        Return the handler for the endpoint called name, wrapped so that no
+        request can raise an exception out of the message handler.
+
+        The Python bindings stop the reactor when a message handler raises,
+        which would shut down the service for every user. The wrapper checks
+        the request's payload and any client-supplied format string before
+        calling the handler, and turns an exception raised by the handler,
+        including one raised while sending its response, into an error
+        response.
+        """
+        handler = getattr(self, name)
+        topic = name.replace("_", "-")
+
+        def wrapper(handle, watcher, msg, arg):
+            try:
+                check_payload(msg)
+                handler(handle, watcher, msg, arg)
+            except KeyError as exc:
+                respond_error(handle, msg, f"{topic}: missing key in payload: {exc}")
+            except Exception as exc:
+                respond_error(handle, msg, f"{topic}: {type(exc).__name__}: {exc}")
+
+        return wrapper
 
     def shutdown(self, handle, watcher, signum, arg):
         print("Shutting down...", file=sys.stderr)
@@ -147,9 +272,13 @@ class AccountingService:
     # watches for a shutdown message
     def shutdown_service(self, handle, watcher, msg, arg):
         print("Shutting down...", file=sys.stderr)
-        self.conn.close()
-        self.handle.service_unregister("accounting").get()
-        self.handle.reactor_stop()
+        # stop even if unregister fails, so the service does not keep
+        # running with a closed database
+        try:
+            self.handle.service_unregister("accounting").get()
+        finally:
+            self.handle.reactor_stop()
+            self.conn.close()
         handle.respond(msg)
 
     def view_user(self, handle, watcher, msg, arg):
