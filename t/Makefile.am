@@ -140,6 +140,7 @@ TESTSCRIPTS = \
 	t1119-mf-priority-held-job-tracking.t \
 	t1120-issue1053.t \
 	t1121-flux-account-service-robustness.t \
+	t1122-flux-account-jobs-private-mode.t \
 	t5000-valgrind.t \
 	python/t1000-example.py \
 	python/t1001_db.py \
