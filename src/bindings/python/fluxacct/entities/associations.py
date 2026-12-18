@@ -469,6 +469,7 @@ def add_user(
         if default_project not in projects.split(","):
             projects += f",{default_project}"
 
+    now = int(time.time())
     with conn:
         # insert the user values into association_table
         cur.execute(
@@ -481,8 +482,8 @@ def add_user(
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                int(time.time()),
-                int(time.time()),
+                now,
+                now,
                 username,
                 uid,
                 bank,
