@@ -287,7 +287,7 @@ def view_user(
     if job_usage and cols:
         # job_usage is setting a flag to fetch user data from another table different
         # from association_table, so raise an Exception
-        raise ValueError(f"-J/--job-usage cannot be combined with --fields")
+        raise ValueError("-J/--job-usage cannot be combined with --fields")
 
     # use all column names if none are passed in
     cols = cols or schema.ASSOCIATION_TABLE
