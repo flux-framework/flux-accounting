@@ -53,8 +53,7 @@ def validate_bank(cur, bank):
     cur.execute("SELECT bank FROM bank_table WHERE bank=?", (bank,))
     result = cur.fetchone()
     if result is None:
-        # return the name of the bank that was invalid
-        raise ValueError(bank)
+        raise ValueError(f"Bank {bank} does not exist in bank_table")
 
 
 def set_default_project(projects):
@@ -287,7 +286,7 @@ def view_user(
     if job_usage and cols:
         # job_usage is setting a flag to fetch user data from another table different
         # from association_table, so raise an Exception
-        raise ValueError(f"-J/--job-usage cannot be combined with --fields")
+        raise ValueError("-J/--job-usage cannot be combined with --fields")
 
     # use all column names if none are passed in
     cols = cols or schema.ASSOCIATION_TABLE
@@ -439,11 +438,7 @@ def add_user(
     if check_if_user_disabled(conn, cur, username, bank):
         return 0
 
-    # validate the bank specified if one was passed in
-    try:
-        validate_bank(cur, bank)
-    except ValueError as bad_bank:
-        raise ValueError(f"Bank {bad_bank} does not exist in bank_table")
+    validate_bank(cur, bank)
 
     # set default bank for user
     default_bank = set_default_bank(cur, username, bank)
@@ -469,6 +464,7 @@ def add_user(
         if default_project not in projects.split(","):
             projects += f",{default_project}"
 
+    now = int(time.time())
     with conn:
         # insert the user values into association_table
         cur.execute(
@@ -481,8 +477,8 @@ def add_user(
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                int(time.time()),
-                int(time.time()),
+                now,
+                now,
                 username,
                 uid,
                 bank,
