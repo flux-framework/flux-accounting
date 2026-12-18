@@ -389,6 +389,18 @@ class TestAccountingCLI(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertFalse(acct_conn.in_transaction)
 
+    # make sure creation_time and mod_time are equal for a new association
+    def test_24_add_user_same_timestamp(self):
+        cur = acct_conn.cursor()
+        u.add_user(acct_conn, username="user_timestamps", uid="9998", bank="A")
+
+        creation_time, mod_time = cur.execute(
+            "SELECT creation_time, mod_time FROM association_table "
+            "WHERE username=? AND bank=?",
+            ("user_timestamps", "A"),
+        ).fetchone()
+        self.assertEqual(creation_time, mod_time)
+
     # remove database and log file
     @classmethod
     def tearDownClass(self):
