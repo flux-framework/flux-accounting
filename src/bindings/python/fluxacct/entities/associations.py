@@ -53,8 +53,7 @@ def validate_bank(cur, bank):
     cur.execute("SELECT bank FROM bank_table WHERE bank=?", (bank,))
     result = cur.fetchone()
     if result is None:
-        # return the name of the bank that was invalid
-        raise ValueError(bank)
+        raise ValueError(f"Bank {bank} does not exist in bank_table")
 
 
 def set_default_project(projects):
@@ -439,11 +438,7 @@ def add_user(
     if check_if_user_disabled(conn, cur, username, bank):
         return 0
 
-    # validate the bank specified if one was passed in
-    try:
-        validate_bank(cur, bank)
-    except ValueError as bad_bank:
-        raise ValueError(f"Bank {bad_bank} does not exist in bank_table")
+    validate_bank(cur, bank)
 
     # set default bank for user
     default_bank = set_default_bank(cur, username, bank)
