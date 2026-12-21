@@ -414,7 +414,10 @@ static void test_sched_usage_move_same_association_and_queue ()
 
     job.charge_sched (&a, "pbatch");
 
-    ok (!job.move_usage (&a, "pbatch"),
+    Job::move_t move (job);
+    ok (move.prepare (&a, "pbatch") == 0,
+        "prepare move to same association and queue");
+    ok (!move.commit (),
         "move to same association and queue reports no freed usage");
     ok (job.queue == "pbatch",
         "move to same association and queue preserves job queue");
@@ -445,7 +448,10 @@ static void test_sched_usage_move_across_associations ()
 
     job.charge_sched (&old_assoc, "pbatch");
 
-    ok (job.move_usage (&new_assoc, "pdebug"),
+    Job::move_t move (job);
+    ok (move.prepare (&new_assoc, "pdebug") == 0,
+        "prepare move across associations");
+    ok (move.commit (),
         "move across associations reports freed usage");
     ok (job.queue == "pdebug",
         "move across associations updates job queue");
