@@ -65,21 +65,6 @@ def set_default_project(projects):
     return "*"
 
 
-def set_default_bank(cur, username, bank):
-    """
-    Check the default bank of the user being added; if the user is new, set
-    the first bank they were added to as their default bank.
-    """
-    select_stmt = "SELECT default_bank FROM association_table WHERE username=?"
-    cur.execute(select_stmt, (username,))
-    result = cur.fetchone()
-
-    if result is None:
-        return bank
-
-    return result[0]
-
-
 def association_is_active(cur, username, bank):
     """Check if association already exists and is active."""
     cur.execute(
@@ -89,11 +74,8 @@ def association_is_active(cur, username, bank):
             bank,
         ),
     )
-    is_active = cur.fetchall()
-    if len(is_active) > 0 and is_active[0][0] == 1:
-        return True
-
-    return False
+    row = cur.fetchone()
+    return row is not None and row[0] == 1
 
 
 def check_if_user_disabled(conn, cur, username, bank):
@@ -101,35 +83,28 @@ def check_if_user_disabled(conn, cur, username, bank):
     Check if the association already exists but was disabled; if so, just
     update the 'active' column in the already-existing row.
     """
-    cur.execute(
-        "SELECT * FROM association_table WHERE username=? AND bank=?",
-        (
-            username,
-            bank,
-        ),
-    )
-    result = cur.fetchall()
-    if len(result) == 1:
+    # commit even when no row matches: the UPDATE opens a transaction either way
+    with conn:
         cur.execute(
-            "UPDATE association_table SET active=1 WHERE username=? AND bank=?",
+            "UPDATE association_table SET active=1 "
+            "WHERE username=? AND bank=? AND active=0",
             (
                 username,
                 bank,
             ),
         )
-        conn.commit()
-        return True
+        reactivated = cur.rowcount == 1
 
-    return False
+    return reactivated
 
 
 def get_default_bank(cur, username):
     select_stmt = "SELECT default_bank FROM association_table WHERE username=?"
     cur.execute(select_stmt, (username,))
-    result = cur.fetchall()
+    result = cur.fetchone()
 
-    if result:
-        return result[0][0]
+    if result is not None:
+        return result[0]
     return None
 
 
@@ -445,8 +420,10 @@ def add_user(
     except ValueError as bad_bank:
         raise ValueError(f"Bank {bad_bank} does not exist in bank_table")
 
-    # set default bank for user
-    default_bank = set_default_bank(cur, username, bank)
+    # if the user is new, the first bank they are added to becomes their default bank
+    default_bank = get_default_bank(cur, username)
+    if default_bank is None:
+        default_bank = bank
 
     # validate the queue(s) specified if any were passed in
     if queues != "":
