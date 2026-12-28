@@ -449,15 +449,7 @@ class AccountingService:
 
     def list_banks(self, handle, watcher, msg, arg):
         val = b.list_banks(
-            self.conn,
-            msg.payload.get("inactive"),
-            (
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            msg.payload.get("json"),
-            msg.payload.get("format"),
+            self.conn, msg.payload.get("inactive"), get_fields(msg.payload)
         )
 
         payload = {"list_banks": val}

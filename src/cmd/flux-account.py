@@ -1837,6 +1837,9 @@ def select_accounting_function(args, parser):
         "list_users": lambda result, args: fmt.render_rows(
             result, args.json, args.format
         ),
+        "list_banks": lambda result, args: fmt.render_rows(
+            result, args.json, args.format
+        ),
     }
 
     if args.func in render_map:

@@ -49,8 +49,8 @@ test_expect_success 'add a bank and a user' '
 '
 
 test_expect_success 'a lone surrogate in format returns an error' '
-	expect_error "list-banks:" \
-		$RAW_RPC accounting.list_banks "{\"format\":\"{\\ud800}\"}"
+	expect_error "view-bank:" \
+		$RAW_RPC accounting.view_bank "{\"bank\":\"A\",\"format\":\"{\\ud800}\"}"
 '
 
 test_expect_success 'a lone surrogate in fields returns an error' '
@@ -70,12 +70,12 @@ test_expect_success 'a huge field width in format is rejected' '
 
 test_expect_success 'a huge precision in format is rejected' '
 	expect_error "may not exceed 256" \
-		flux account list-banks -o "{job_usage:.3000000000f}"
+		flux account view-bank A -o "{job_usage:.3000000000f}"
 '
 
 test_expect_success 'a huge width in a format spec flux cannot parse is rejected' '
 	expect_error "may not exceed 256" \
-		flux account list-banks -o "{job_usage:>3000000000.2_f}"
+		flux account view-bank A -o "{job_usage:>3000000000.2_f}"
 '
 
 test_expect_success 'many wide fields in format are rejected' '

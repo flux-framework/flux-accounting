@@ -84,8 +84,8 @@ def fetch_banks(handle, bank=None):
         handle: a Flux handle.
         bank: if set, only return this bank.
     """
-    rows = accounting_rpc(
-        handle, "list_banks", {"fields": "bank,priority", "inactive": True}
+    rows = accounting_query(
+        handle, "list_banks", {"fields": ["bank", "priority"], "inactive": True}
     )
     banks = {
         row["bank"]: Bank(name=row["bank"], priority=row["priority"])
