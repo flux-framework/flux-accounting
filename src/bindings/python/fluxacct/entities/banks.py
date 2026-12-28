@@ -290,6 +290,42 @@ def add_bank(
         raise sqlite3.IntegrityError(f"bank {bank} already exists in bank_table")
 
 
+def _bank_tree(cur, bank, concise=False, active=False, depth=0):
+    """
+    Return the sub-banks of bank, and the associations under its leaf banks,
+    as a list of nodes in the order they are displayed in a tree.
+    """
+    # fetch direct sub banks
+    cur.execute(
+        "SELECT bank,active,shares,job_usage FROM bank_table WHERE parent_bank=?",
+        (bank,),
+    )
+    sub_banks = cur.fetchall()
+    if not sub_banks:
+        # leaf bank: list users
+        select_stmt = (
+            "SELECT username,shares,job_usage,fairshare,active FROM association_table "
+            "WHERE bank=?"
+        )
+        if concise:
+            # only display associations that have a job usage value greater than 0
+            select_stmt += " AND job_usage > 0"
+        if active:
+            # only display associations that are currently active under this bank
+            select_stmt += " AND active=1"
+        cur.execute(select_stmt, (bank,))
+        return [
+            {"type": "user", "depth": depth, "bank": bank, **dict(user)}
+            for user in cur.fetchall()
+        ]
+
+    nodes = []
+    for sub_bank in sub_banks:
+        nodes.append({"type": "bank", "depth": depth, **dict(sub_bank)})
+        nodes.extend(_bank_tree(cur, sub_bank["bank"], concise, active, depth + 1))
+    return nodes
+
+
 @with_cursor
 def view_bank(
     conn,
@@ -297,18 +333,30 @@ def view_bank(
     bank,
     tree=False,
     users=False,
-    parsable=False,
     cols=None,
-    format_string="",
     concise=False,
     active=False,
 ):
+    """
+    View a bank in bank_table.
+
+    Args:
+        bank: the name of the bank.
+        tree: also return the sub-banks and associations under the bank.
+        users: also return the associations in the bank.
+        cols: a list of columns from the table to include in the output. By default, all
+            columns are included.
+        concise: only include associations that have a job usage value > 0.
+        active: only include associations that are active.
+
+    Returns:
+        the bank as {"columns": [...], "rows": [...]}, with the nodes of the tree under
+        "tree" if tree is set and the associations as {"columns", "rows"} under
+        "users" if users is set.
+    """
     if tree and cols is not None:
         # tree format cannot be combined with custom formatting, so raise an Exception
         raise ValueError(f"--tree option does not support custom formatting")
-    if parsable and not tree:
-        # --parsable can only be called with --tree, so raise an Exception
-        raise ValueError(f"-P/--parsable can only be passed with -t/--tree")
 
     # use all column names if none are passed in
     cols = cols or schema.BANK_TABLE
@@ -317,21 +365,24 @@ def view_bank(
     # construct SELECT statement
     select_stmt = f"SELECT {', '.join(cols)} FROM bank_table WHERE bank=?"
     cur.execute(select_stmt, (bank,))
+    result = sql.query_result(cur)
+    if not result["rows"]:
+        raise ValueError(f"bank {bank} not found in bank_table")
 
-    # initialize BankFormatter object
-    formatter = fmt.BankFormatter.from_cursor(
-        cur, error_msg=f"bank {bank} not found in bank_table"
-    )
-
-    if format_string != "":
-        return formatter.as_format_string(format_string)
     if tree:
-        if parsable:
-            return formatter.as_parsable_tree(bank, concise, active)
-        return formatter.as_tree(concise, active)
+        result["tree"] = _bank_tree(cur, bank, concise, active)
     if users:
-        return formatter.with_users(bank, concise, active)
-    return formatter.as_json()
+        select_stmt = (
+            "SELECT username,active,default_bank,shares,job_usage,fairshare "
+            "FROM association_table WHERE bank=?"
+        )
+        if concise:
+            select_stmt += " AND job_usage > 0"
+        if active:
+            select_stmt += " AND active=1"
+        cur.execute(select_stmt, (bank,))
+        result["users"] = sql.query_result(cur)
+    return result
 
 
 @with_cursor

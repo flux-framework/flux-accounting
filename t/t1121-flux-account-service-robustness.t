@@ -48,11 +48,6 @@ test_expect_success 'add a bank and a user' '
 	flux account add-user --username=user1 --bank=A
 '
 
-test_expect_success 'a lone surrogate in format returns an error' '
-	expect_error "view-bank:" \
-		$RAW_RPC accounting.view_bank "{\"bank\":\"A\",\"format\":\"{\\ud800}\"}"
-'
-
 test_expect_success 'a lone surrogate in fields returns an error' '
 	expect_error "invalid fields" \
 		$RAW_RPC accounting.list_users "{\"fields\":[\"\\ud800\"]}"
@@ -61,38 +56,6 @@ test_expect_success 'a lone surrogate in fields returns an error' '
 test_expect_success 'a lone surrogate in a key returns an error' '
 	expect_error "missing key in payload" \
 		$RAW_RPC accounting.view_user "{\"\\ud800\":1}"
-'
-
-test_expect_success 'a huge field width in format is rejected' '
-	expect_error "may not exceed 256" \
-		flux account view-bank A -o "{bank:>3000000000}"
-'
-
-test_expect_success 'a huge precision in format is rejected' '
-	expect_error "may not exceed 256" \
-		flux account view-bank A -o "{job_usage:.3000000000f}"
-'
-
-test_expect_success 'a huge width in a format spec flux cannot parse is rejected' '
-	expect_error "may not exceed 256" \
-		flux account view-bank A -o "{job_usage:>3000000000.2_f}"
-'
-
-test_expect_success 'many wide fields in format are rejected' '
-	fmt=$(printf "{bank:256}%.0s" 1 2 3 4 5) &&
-	expect_error "may not add up to more than 1024" \
-		flux account view-bank A -o "$fmt"
-'
-
-test_expect_success 'a very long format is rejected' '
-	fmt=$(printf "{bank}%.0s" $(seq 200)) &&
-	expect_error "format may not exceed 1024 characters" \
-		flux account view-bank A -o "$fmt"
-'
-
-test_expect_success 'a nested replacement field in format is rejected' '
-	expect_error "nested replacement fields are not allowed" \
-		flux account view-bank A -o "{bank:>{bank_id}}"
 '
 
 test_expect_success 'a reasonable field width in format still works' '

@@ -395,17 +395,11 @@ class AccountingService:
         val = b.view_bank(
             self.conn,
             msg.payload["bank"],
-            msg.payload.get("tree"),
-            msg.payload.get("users"),
-            msg.payload.get("parsable"),
-            (
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            msg.payload.get("format"),
-            msg.payload.get("concise"),
-            msg.payload.get("active"),
+            tree=msg.payload.get("tree"),
+            users=msg.payload.get("users"),
+            cols=get_fields(msg.payload),
+            concise=msg.payload.get("concise"),
+            active=msg.payload.get("active"),
         )
 
         payload = {"view_bank": val}

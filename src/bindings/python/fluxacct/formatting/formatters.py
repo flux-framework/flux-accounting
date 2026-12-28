@@ -180,186 +180,6 @@ class AccountingFormatter:
             )
 
 
-class BankFormatter(AccountingFormatter):
-    """
-    Subclass of AccountingFormatter that includes additional methods for printing
-    out banks/sub-banks in a hierarchical format and lists of users under banks.
-    """
-
-    def _iterate_hierarchy(
-        self, bank, fmt_bank, fmt_user, indent="", concise=False, active=False
-    ):
-        """
-        Internal generator to traverse banks and yield formatted lines.
-        """
-        # fetch direct sub banks
-        self.cursor.execute(
-            "SELECT bank,active,shares,job_usage FROM bank_table WHERE parent_bank=?",
-            (bank,),
-        )
-        sub_banks = self.cursor.fetchall()
-        if not sub_banks:
-            # leaf bank: list users
-            select_stmt = (
-                "SELECT username,shares,job_usage,fairshare,active FROM association_table "
-                "WHERE bank=?"
-            )
-            if concise:
-                # only display associations that have a job usage value greater than 0
-                select_stmt += " AND job_usage > 0"
-            if active:
-                # only display associations that are currently active under this bank
-                select_stmt += " AND active=1"
-            self.cursor.execute(
-                select_stmt,
-                (bank,),
-            )
-            for user in self.cursor.fetchall():
-                yield fmt_user(bank, user, indent)
-        else:
-            for sub_bank in sub_banks:
-                yield fmt_bank(sub_bank, indent)
-                yield from self._iterate_hierarchy(
-                    sub_bank["bank"], fmt_bank, fmt_user, indent + " ", concise, active
-                )
-
-    def as_tree(self, concise, active):
-        """
-        Format the flux-accounting bank hierarchy in tree format. The bank passed
-        into the query will serve as the root of the tree.
-
-        Returns:
-            hierarchy: the hierarchy of banks in bank_table with the passed-in bank
-                as the root of the tree.
-        """
-        # header for hierarchy string
-        header = (
-            "Bank".ljust(20)
-            + "Username".rjust(20)
-            + "Active".rjust(20)
-            + "RawShares".rjust(20)
-            + "RawUsage".rjust(20)
-            + "Fairshare".rjust(20)
-        )
-
-        # the root line of the hierarchy will not have an indent
-        root_bank = self.rows[0]
-        root_bank_status = "true" if root_bank["active"] == 1 else "false"
-        root_line = (
-            str(root_bank["bank"]).ljust(20)
-            + "".rjust(20)
-            + str(root_bank_status).rjust(20)
-            + str(root_bank["shares"]).rjust(20)
-            + str(round(root_bank["job_usage"], 2)).rjust(20)
-        )
-
-        def fmt_bank(row, indent):
-            prefix = indent + " "
-            bank_status = "true" if row["active"] == 1 else "false"
-            return (
-                prefix
-                + str(row["bank"]).ljust(20)
-                + "".rjust(20 - (len(prefix)))
-                + str(bank_status).rjust(20)
-                + str(row["shares"]).rjust(20)
-                + str(row["job_usage"]).rjust(20)
-            )
-
-        def fmt_user(bank, user, indent):
-            prefix = indent + " "
-            user_status = "true" if user["active"] == 1 else "false"
-            return (
-                prefix
-                + bank.ljust(20)
-                + str(user["username"]).rjust(20 - len(prefix))
-                + str(user_status).rjust(20)
-                + str(user["shares"]).rjust(20)
-                + str(user["job_usage"]).rjust(20)
-                + str(user["fairshare"]).rjust(20)
-            )
-
-        lines = [header, root_line]
-        lines.extend(
-            self._iterate_hierarchy(
-                root_bank["bank"], fmt_bank, fmt_user, "", concise, active
-            )
-        )
-        return "\n".join(lines) + "\n"
-
-    def as_parsable_tree(self, bank, concise, active):
-        """
-        Format the flux-accounting bank hierarchy in a parsable tree format starting with
-        the bank passed in serving as the root of the tree. Delimit the items in each row
-        with a pipe ('|') character.
-
-        Returns:
-            hierarchy: a string representing the hierarchy of banks in the
-                flux-accounting DB as a parsable tree.
-        """
-        # header for hierarchy string
-        header = "Bank|Username|Active|RawShares|RawUsage|Fairshare"
-
-        # the root line of the hierarchy will not have an indent
-        root_bank = self.rows[0]
-        root_bank_status = "true" if root_bank["active"] == 1 else "false"
-        root_line = (
-            f"{root_bank['bank']}||{root_bank_status}|{root_bank['shares']}|"
-            f"{str(round(root_bank['job_usage'], 2))}"
-        )
-
-        def fmt_bank(row, indent):
-            prefix = indent + " "
-            bank_status = "true" if row["active"] == 1 else "false"
-            return f"{prefix}{row['bank']}||{bank_status}|{row['shares']}|{row['job_usage']}"
-
-        def fmt_user(bank, user, indent):
-            prefix = indent + " "
-            user_status = "true" if user["active"] == 1 else "false"
-            return (
-                f"{prefix}{bank}|{user['username']}|{user_status}|{user['shares']}|"
-                f"{user['job_usage']}|{user['fairshare']}"
-            )
-
-        lines = [header, root_line]
-        lines.extend(
-            self._iterate_hierarchy(
-                root_bank["bank"], fmt_bank, fmt_user, "", concise, active
-            )
-        )
-        return "\n".join(lines) + "\n"
-
-    def with_users(self, bank, concise, active):
-        """
-        Print basic information for all of the users under a given bank in table
-        format.
-
-        Returns:
-            info: the information for both the bank and basic information for all
-                users under that bank.
-        """
-        try:
-            info = self.as_table()
-
-            select_stmt = (
-                "SELECT username,active,default_bank,shares,job_usage,fairshare "
-                "FROM association_table WHERE bank=?"
-            )
-            if concise:
-                select_stmt += " AND job_usage > 0"
-            if active:
-                select_stmt += " AND active=1"
-            self.cursor.execute(
-                select_stmt,
-                (bank,),
-            )
-
-            formatter = AccountingFormatter.from_cursor(self.cursor)
-            info += "\n\n" + formatter.as_table()
-            return info
-        except ValueError:
-            return info + f"\n\nno users under {bank}"
-
-
 class JobsFormatter(flux.util.OutputFormat):
     """
     Store a parsed version of an output format string for JobRecord objects,
@@ -473,6 +293,93 @@ def render_view_user(result, parsable=False, list_banks=False, format_string="")
     if list_banks and not format_string:
         return "".join(f"{bank}\n" for bank in result["banks"])
     return render_view_rows(result, parsable, format_string)
+
+
+def format_bank_tree(root, nodes, parsable=False):
+    """
+    Format a bank hierarchy as a tree, optionally delimiting the items in
+    each row with a pipe ('|') character.
+
+    Args:
+        root: the root bank of the tree, as a dict of bank_table columns.
+        nodes: the sub-banks and associations under root, in display order,
+            as returned by view_bank().
+    """
+
+    def status(node):
+        return "true" if node["active"] == 1 else "false"
+
+    # the root line of the hierarchy will not have an indent
+    root_usage = round(root["job_usage"], 2)
+    if parsable:
+        lines = [
+            "Bank|Username|Active|RawShares|RawUsage|Fairshare",
+            f"{root['bank']}||{status(root)}|{root['shares']}|{root_usage}",
+        ]
+    else:
+        lines = [
+            "Bank".ljust(20)
+            + "Username".rjust(20)
+            + "Active".rjust(20)
+            + "RawShares".rjust(20)
+            + "RawUsage".rjust(20)
+            + "Fairshare".rjust(20),
+            str(root["bank"]).ljust(20)
+            + "".rjust(20)
+            + status(root).rjust(20)
+            + str(root["shares"]).rjust(20)
+            + str(root_usage).rjust(20),
+        ]
+
+    for node in nodes:
+        prefix = " " * (node["depth"] + 1)
+        is_user = node["type"] == "user"
+        if parsable:
+            username = node["username"] if is_user else ""
+            line = (
+                f"{prefix}{node['bank']}|{username}|{status(node)}|"
+                f"{node['shares']}|{node['job_usage']}"
+            )
+            if is_user:
+                line += f"|{node['fairshare']}"
+        else:
+            username = str(node["username"]) if is_user else ""
+            line = (
+                prefix
+                + str(node["bank"]).ljust(20)
+                + username.rjust(20 - len(prefix))
+                + status(node).rjust(20)
+                + str(node["shares"]).rjust(20)
+                + str(node["job_usage"]).rjust(20)
+            )
+            if is_user:
+                line += str(node["fairshare"]).rjust(20)
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+def render_view_bank(
+    result, bank, tree=False, users=False, parsable=False, format_string=""
+):
+    """
+    Format the result of view-bank, which has a "tree" list of nodes when
+    tree is set and a "users" result when users is set: format string >
+    tree > bank and users tables > JSON.
+    """
+    formatter = AccountingFormatter(result["columns"], result["rows"])
+    if format_string:
+        return formatter.as_format_string(format_string)
+    if tree:
+        root = dict(zip(result["columns"], result["rows"][0]))
+        return format_bank_tree(root, result["tree"], parsable)
+    if users:
+        if not result["users"]["rows"]:
+            return formatter.as_table() + f"\n\nno users under {bank}"
+        users_formatter = AccountingFormatter(
+            result["users"]["columns"], result["users"]["rows"]
+        )
+        return formatter.as_table() + "\n\n" + users_formatter.as_table()
+    return formatter.as_json()
 
 
 def render_job_records(result, format_string=""):

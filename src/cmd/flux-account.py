@@ -1840,6 +1840,9 @@ def select_accounting_function(args, parser):
         "list_users": lambda result, args: fmt.render_rows(
             result, args.json, args.format
         ),
+        "view_bank": lambda result, args: fmt.render_view_bank(
+            result, args.bank, args.tree, args.users, args.parsable, args.format
+        ),
         "list_banks": lambda result, args: fmt.render_rows(
             result, args.json, args.format
         ),
@@ -1868,6 +1871,12 @@ def select_accounting_function(args, parser):
             result, args.json, args.format
         ),
     }
+
+    if args.func == "view_bank" and args.parsable and not args.tree:
+        # checked here since the service does not see --parsable
+        raise ValueError(
+            "view-bank: ValueError: -P/--parsable can only be passed with -t/--tree"
+        )
 
     if args.func in render_map:
         # the output options are only used by the client
