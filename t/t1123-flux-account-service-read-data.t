@@ -173,6 +173,54 @@ test_expect_success 'a bad column in -o keeps the error shape of the service' '
 		bad_column.out
 '
 
+test_expect_success 'run a job and fetch its job record' '
+	jobid=$(flux submit --wait-event=alloc hostname) &&
+	flux cancel ${jobid} &&
+	flux job wait-event ${jobid} clean &&
+	flux account-fetch-job-records -p ${DB_PATH}
+'
+
+test_expect_success 'view_job_records returns a list of job records' '
+	guest_rpc accounting.view_job_records "{}" >view_job_records.json &&
+	jq -e ".view_job_records.jobs | length == 1" view_job_records.json &&
+	jq -e ".view_job_records.jobs[0] | keys == [
+		\"actual_duration\",\"bank\",\"jobid\",\"ncores\",
+		\"ngpus\",\"nnodes\",\"project\",\"requested_duration\",
+		\"t_inactive\",\"t_run\",\"t_submit\",\"userid\",\"username\"]" \
+		view_job_records.json &&
+	jq -e ".view_job_records.jobs[0].jobid == $(flux job id --to=dec ${jobid})" \
+		view_job_records.json
+'
+
+test_expect_success 'view_job_records only returns R if asked to' '
+	guest_rpc accounting.view_job_records "{\"include_resources\":true}" \
+		>view_job_records_r.json &&
+	jq -e ".view_job_records.jobs[0].resources | fromjson | .version == 1" \
+		view_job_records_r.json
+'
+
+test_expect_success 'view-job-records prints the default table' '
+	as_guest flux account view-job-records >job_records.out &&
+	grep ${jobid} job_records.out
+'
+
+test_expect_success 'view-job-records -o formats job records' '
+	cat <<-EOF >job_records_format.expected &&
+	jobid.dec
+	$(flux job id --to=dec ${jobid})
+
+	EOF
+	as_guest flux account view-job-records -o "{jobid.dec}" \
+		>job_records_format.out &&
+	test_cmp job_records_format.expected job_records_format.out
+'
+
+test_expect_success 'view-job-records -o {resources} fetches R' '
+	as_guest flux account view-job-records -o "{resources}" \
+		>job_records_r.out &&
+	grep R_lite job_records_r.out
+'
+
 test_expect_success 'shut down flux-accounting service' '
 	flux python -c "import flux; flux.Flux().rpc(\"accounting.shutdown_service\").get()"
 '
