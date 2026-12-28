@@ -18,6 +18,7 @@ import sqlite3
 from fluxacct.database import create as c
 from fluxacct.entities import associations as u
 from fluxacct.entities import banks as b
+from fluxacct.formatting import formatters as fmt
 
 
 class TestBankInfo(unittest.TestCase):
@@ -65,7 +66,7 @@ class TestBankInfo(unittest.TestCase):
 
     # test basic tree output with users
     def test_01_tree_with_users(self):
-        result = b.bank_info(acct_conn, tree="root")
+        result = fmt.render_bank_info(b.bank_info(acct_conn, tree="root"))
         self.assertIsNotNone(result)
         self.assertIn("root", result)
         self.assertIn("A", result)
@@ -75,7 +76,7 @@ class TestBankInfo(unittest.TestCase):
 
     # test tree output without users
     def test_02_tree_without_users(self):
-        result = b.bank_info(acct_conn, tree_no_users="root")
+        result = fmt.render_bank_info(b.bank_info(acct_conn, tree_no_users="root"))
         self.assertIsNotNone(result)
         self.assertIn("root", result)
         self.assertIn("A", result)
@@ -85,7 +86,7 @@ class TestBankInfo(unittest.TestCase):
 
     # test to_root for a bank
     def test_03_to_root_bank(self):
-        result = b.bank_info(acct_conn, to_root="A")
+        result = fmt.render_bank_info(b.bank_info(acct_conn, to_root="A"))
         self.assertIsNotNone(result)
         self.assertIn("A", result)
         self.assertIn("root", result)
@@ -94,7 +95,7 @@ class TestBankInfo(unittest.TestCase):
 
     # test to_root for a user
     def test_04_to_root_user(self):
-        result = b.bank_info(acct_conn, user="user3")
+        result = fmt.render_bank_info(b.bank_info(acct_conn, user="user3"))
         self.assertIsNotNone(result)
         self.assertIn("user3", result)
         self.assertIn("B", result)
@@ -102,21 +103,23 @@ class TestBankInfo(unittest.TestCase):
 
     # test verbose output
     def test_05_verbose_output(self):
-        result = b.bank_info(acct_conn, tree="root", verbose=True)
+        result = fmt.render_bank_info(b.bank_info(acct_conn, tree="root"), verbose=True)
         self.assertIsNotNone(result)
         self.assertIn("Usage", result)
         self.assertIn("Type", result)
 
     # test parsable output
     def test_06_parseable_output(self):
-        result = b.bank_info(acct_conn, tree="root", parsable=True)
+        result = fmt.render_bank_info(
+            b.bank_info(acct_conn, tree="root"), parsable=True
+        )
         self.assertIsNotNone(result)
         # parsable output should use pipe delimiters
         self.assertIn("|", result)
 
     # test exclude functionality
     def test_07_exclude_bank(self):
-        result = b.bank_info(acct_conn, tree="root", exclude="B")
+        result = fmt.render_bank_info(b.bank_info(acct_conn, tree="root", exclude="B"))
         self.assertIsNotNone(result)
         self.assertIn("A", result)
         # excluded bank should not appear
@@ -124,7 +127,9 @@ class TestBankInfo(unittest.TestCase):
 
     # test noheader option
     def test_08_noheader(self):
-        result = b.bank_info(acct_conn, tree="root", noheader=True)
+        result = fmt.render_bank_info(
+            b.bank_info(acct_conn, tree="root"), noheader=True
+        )
         self.assertIsNotNone(result)
         # should not include header
         self.assertNotIn("Name", result)

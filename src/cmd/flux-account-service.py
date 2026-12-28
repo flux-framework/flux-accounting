@@ -734,9 +734,6 @@ class AccountingService:
             tree_no_users=msg.payload.get("tree_no_users"),
             to_root=msg.payload.get("to_root"),
             user=msg.payload.get("user"),
-            verbose=msg.payload.get("verbose"),
-            parsable=msg.payload.get("parsable"),
-            noheader=msg.payload.get("noheader"),
             exclude=msg.payload.get("exclude"),
         )
 

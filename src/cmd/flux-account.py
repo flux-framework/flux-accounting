@@ -1846,6 +1846,9 @@ def select_accounting_function(args, parser):
         "list_banks": lambda result, args: fmt.render_rows(
             result, args.json, args.format
         ),
+        "bank_info": lambda result, args: fmt.render_bank_info(
+            result, args.verbose, args.parsable, args.noheader
+        ),
         "view_queue": lambda result, args: fmt.render_view_rows(
             result, args.parsable, args.format
         ),

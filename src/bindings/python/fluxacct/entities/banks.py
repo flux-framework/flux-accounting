@@ -9,6 +9,7 @@
 #
 # SPDX-License-Identifier: LGPL-3.0
 ###############################################################
+import math
 import sqlite3
 import os
 import pwd
@@ -17,7 +18,6 @@ from fluxacct.database import schema
 from fluxacct.database import sql
 from fluxacct.entities import associations as u
 from fluxacct.jobs.calculators.base import calc_bank_usage_tree
-from fluxacct.formatting import formatters as fmt
 from fluxacct import util
 from fluxacct.util import with_cursor
 
@@ -222,6 +222,28 @@ def _build_sharetree(cur):
             node["nusage"] = node["usage"] / root_node["usage"]
 
     return sharetree
+
+
+def _bank_info_node(node):
+    """Return the fields of a sharetree node that bank-info displays."""
+    data = {
+        key: node[key]
+        for key in (
+            "shortname",
+            "depth",
+            "isuser",
+            "shares",
+            "nshares",
+            "usage",
+            "nusage",
+            "fshare",
+        )
+    }
+    # nan and inf are not valid JSON, so send them as strings
+    for key in ("nshares", "usage", "nusage", "fshare"):
+        if isinstance(data[key], float) and not math.isfinite(data[key]):
+            data[key] = str(data[key])
+    return data
 
 
 @with_cursor
@@ -538,23 +560,21 @@ def bank_info(
     tree_no_users=None,
     to_root=None,
     user=None,
-    verbose=False,
-    parsable=False,
-    noheader=False,
     exclude=None,
 ):
     """
-    Display fairshare and priority information for banks and users.
+    Get fairshare and priority information for banks and users.
 
     Args:
         tree: bank name to display all children of, including users
         tree_no_users: bank name to display all children of, excluding users
         to_root: bank name to display all parents for up to root
         user: username to query
-        verbose: display detailed usage info
-        parsable: output "|" delimited columns for easy parsing
-        noheader: do not display headers
         exclude: do not display this bank in output
+
+    Returns:
+        {"default_bank": the user's default bank or None, "nodes": [...]}, with
+        the nodes of the sharetree in the order they are displayed.
     """
     # determine which bank/user we're querying
     bank = tree or tree_no_users or to_root
@@ -585,9 +605,7 @@ def bank_info(
     if not target_nodes:
         raise ValueError(f'Could not find "{target_name}"')
 
-    output_lines = []
-    if not noheader:
-        output_lines.append(fmt.format_bank_info_header(verbose, parsable))
+    display_nodes = []
 
     # display based on mode
     if to_root is not None or (
@@ -601,37 +619,29 @@ def bank_info(
             while node["depth"] > 0:
                 if exclude and node["shortname"] == exclude:
                     skip_path = True
-                path.append(
-                    fmt.format_bank_info_node(node, default_bank, verbose, parsable)
-                )
+                path.append(_bank_info_node(node))
                 node = sharetree[node["parent"]]
             if skip_path:
                 continue
-            path.append(
-                fmt.format_bank_info_node(node, default_bank, verbose, parsable)
-            )
+            path.append(_bank_info_node(node))
             path.reverse()
-            output_lines.extend(path)
+            display_nodes.extend(path)
     elif tree is not None or tree_no_users is not None:
         # display from target down to leaves
         def traverse_down(node, include_users):
-            lines = [fmt.format_bank_info_node(node, default_bank, verbose, parsable)]
+            lines = [_bank_info_node(node)]
             for child_name in sorted(node["children"]):
                 child = sharetree[f"{node['name']}{child_name}/"]
                 if exclude and child["shortname"] == exclude:
                     continue
                 if child["isuser"]:
                     if include_users:
-                        lines.append(
-                            fmt.format_bank_info_node(
-                                child, default_bank, verbose, parsable
-                            )
-                        )
+                        lines.append(_bank_info_node(child))
                 else:
                     lines.extend(traverse_down(child, include_users))
             return lines
 
         for target in target_nodes:
-            output_lines.extend(traverse_down(target, tree is not None))
+            display_nodes.extend(traverse_down(target, tree is not None))
 
-    return "\n".join(output_lines)
+    return {"default_bank": default_bank, "nodes": display_nodes}

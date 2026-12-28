@@ -464,3 +464,24 @@ def format_bank_info_node(node, default_bank, verbose, parsable):
         f"{dname:20s} {node['shares']:10d} {node['nshares']:12.6f} "
         f"{node['nusage']:12.6f} {fsstr:>10s}"
     )
+
+
+def render_bank_info(result, verbose=False, parsable=False, noheader=False):
+    """
+    Format the result of bank-info, a {"default_bank": ..., "nodes": [...]}
+    list of sharetree nodes in display order.
+    """
+    lines = [] if noheader else [format_bank_info_header(verbose, parsable)]
+    for node in result["nodes"]:
+        # the service sends nan and inf as strings, which float() converts back
+        node = {
+            **node,
+            **{
+                key: float(node[key])
+                for key in ("nshares", "usage", "nusage", "fshare")
+            },
+        }
+        lines.append(
+            format_bank_info_node(node, result["default_bank"], verbose, parsable)
+        )
+    return "\n".join(lines)
