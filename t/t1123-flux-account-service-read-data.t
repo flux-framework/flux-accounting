@@ -233,6 +233,17 @@ test_expect_success 'view_job_records only returns R if asked to' '
 		view_job_records_r.json
 '
 
+test_expect_success 'view_usage_report returns usage per job size bin' '
+	guest_rpc accounting.view_usage_report \
+		"{\"start\":\"1\",\"end\":\"4102444800\",\"job_size_bins\":\"0,2\"}" \
+		>view_usage_report.json &&
+	jq -e ".view_usage_report | keys ==
+		[\"report_type\",\"rows\",\"sizebins\",\"time_unit\",\"total\"]" \
+		view_usage_report.json &&
+	jq -e ".view_usage_report.sizebins == [0,2]" view_usage_report.json &&
+	jq -e ".view_usage_report.total | length == 2" view_usage_report.json
+'
+
 test_expect_success 'view-job-records prints the default table' '
 	as_guest flux account view-job-records >job_records.out &&
 	grep ${jobid} job_records.out

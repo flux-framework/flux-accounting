@@ -312,6 +312,57 @@ class TestAccountingCLI(unittest.TestCase):
         self.assertTrue(lines[2].endswith("--  Bank"))
         self.assertTrue(lines[3].endswith("0.500  User"))
 
+    # the service sends usage in node-seconds; the client divides by the
+    # time unit
+    def test_render_usage_report_time_units(self):
+        report = {
+            "report_type": "byuser",
+            "sizebins": [0],
+            "rows": [{"key": "u1", "values": [7200.0]}],
+            "total": [7200.0],
+        }
+        for tunit, header, value in (
+            (None, "user(nodesec)", "7200.00"),
+            ("min", "user(nodemin)", "120.00"),
+            ("hour", "user(nodehour)", "2.00"),
+        ):
+            with self.subTest(tunit=tunit):
+                self.assertEqual(
+                    fmt.render_usage_report({**report, "time_unit": tunit}),
+                    f"{header:<26}        total\n"
+                    f"{'u1':<24} {value:>14}\n"
+                    f"{'TOTAL':<24} {value:>14}\n",
+                )
+
+    def test_render_usage_report_sizebins(self):
+        report = {
+            "report_type": None,
+            "time_unit": None,
+            "sizebins": [0, 2],
+            "rows": [{"key": "A:u1", "values": [1.0, 2.0]}],
+            "total": [1.0, 2.0],
+        }
+        self.assertEqual(
+            fmt.render_usage_report(report),
+            f"{'association(nodesec)':<24} {0:>13}+ {2:>13}+\n"
+            f"{'A:u1':<24} {'1.00':>14} {'2.00':>14}\n"
+            f"{'TOTAL':<24} {'1.00':>14} {'2.00':>14}\n",
+        )
+
+    # a report with no jobs prints the header and a TOTAL line
+    def test_render_usage_report_empty(self):
+        report = {
+            "report_type": "bybank",
+            "time_unit": None,
+            "sizebins": [0],
+            "rows": [],
+            "total": [0],
+        }
+        self.assertEqual(
+            fmt.render_usage_report(report),
+            f"{'bank(nodesec)':<26}        total\n{'TOTAL':<24} {'0.00':>14}\n",
+        )
+
     # remove database and log file
     @classmethod
     def tearDownClass(self):
