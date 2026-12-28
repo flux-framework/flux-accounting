@@ -531,12 +531,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def view_project(self, handle, watcher, msg, arg):
-        val = p.view_project(
-            self.conn,
-            msg.payload["project"],
-            msg.payload.get("parsable"),
-            msg.payload.get("format"),
-        )
+        val = p.view_project(self.conn, msg.payload["project"])
 
         payload = {"view_project": val}
 
@@ -550,16 +545,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def list_projects(self, handle, watcher, msg, arg):
-        val = p.list_projects(
-            self.conn,
-            (
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            msg.payload.get("json"),
-            msg.payload.get("format"),
-        )
+        val = p.list_projects(self.conn, get_fields(msg.payload))
 
         payload = {"list_projects": val}
 
