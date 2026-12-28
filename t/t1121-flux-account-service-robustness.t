@@ -73,6 +73,14 @@ test_expect_success 'a payload that is not a JSON object returns an error' '
 		$RAW_RPC accounting.list_banks "[1,2,3]"
 '
 
+test_expect_success 'a format with a huge width is ignored by the service' '
+	as_guest $RAW_RPC accounting.list_banks \
+		"{\"format\":\"{bank:>3000000000}\"}" >huge_format.out &&
+	test_debug "cat huge_format.out" &&
+	grep "rows" huge_format.out &&
+	run_timeout 30 flux account list-banks >/dev/null
+'
+
 test_expect_success 'shut down flux-accounting service' '
 	flux python -c "import flux; flux.Flux().rpc(\"accounting.shutdown_service\").get()"
 '
