@@ -189,6 +189,17 @@ test_expect_success 'view-bank -P without -t returns an error' '
 		parsable.out
 '
 
+test_expect_success 'bank_info returns sharetree nodes in display order' '
+	guest_rpc accounting.bank_info "{\"tree\":\"root\"}" >bank_info.json &&
+	jq -e ".bank_info.default_bank == null" bank_info.json &&
+	jq -e "[.bank_info.nodes[].shortname] == [\"root\",\"A\",\"user1\"]" \
+		bank_info.json &&
+	jq -e ".bank_info.nodes[0] == {shortname: \"root\", depth: 0,
+		isuser: false, shares: 1, nshares: 1, usage: 0, nusage: 1,
+		fshare: \"inf\"}" bank_info.json &&
+	jq -e ".bank_info.nodes[1].fshare == \"nan\"" bank_info.json
+'
+
 test_expect_success 'run a job and fetch its job record' '
 	jobid=$(flux submit --wait-event=alloc hostname) &&
 	flux cancel ${jobid} &&

@@ -46,6 +46,39 @@ JOB = {
 }
 JOBS = {"jobs": [JOB, {**JOB, "jobid": 2, "bank": "very_long_bank_name"}]}
 
+# bank-info nodes as returned by the flux-accounting service, which sends
+# nan and inf as strings
+BANK_INFO_NODE = {
+    "shortname": "root",
+    "depth": 0,
+    "isuser": False,
+    "shares": 1,
+    "nshares": 1.0,
+    "usage": 0.0,
+    "nusage": 1.0,
+    "fshare": "inf",
+}
+BANK_INFO = {
+    "default_bank": "A",
+    "nodes": [
+        BANK_INFO_NODE,
+        {
+            **BANK_INFO_NODE,
+            "shortname": "A",
+            "depth": 1,
+            "nusage": 0.0,
+            "fshare": "nan",
+        },
+        {
+            **BANK_INFO_NODE,
+            "shortname": "u1",
+            "depth": 1,
+            "isuser": True,
+            "fshare": 0.5,
+        },
+    ],
+}
+
 
 class TestAccountingCLI(unittest.TestCase):
     @classmethod
@@ -255,6 +288,29 @@ class TestAccountingCLI(unittest.TestCase):
         self.assertEqual(
             fmt.render_job_records({"jobs": []}, "{jobid}|{bank}"), "jobid|bank\n"
         )
+
+    # bank-info marks the default bank with "*", indents users one more
+    # space, and prints a nan fairshare as "--"
+    def test_render_bank_info_parsable(self):
+        self.assertEqual(
+            fmt.render_bank_info(BANK_INFO, parsable=True),
+            "Name|Shares|Norm_Shares|Norm_Usage|Norm_FS\n"
+            "root|1|1.000000|1.000000|inf\n"
+            " A*|1|1.000000|0.000000|--\n"
+            "  u1|1|1.000000|1.000000|0.500",
+        )
+
+    def test_render_bank_info_noheader(self):
+        self.assertEqual(
+            fmt.render_bank_info(BANK_INFO, parsable=True, noheader=True),
+            fmt.render_bank_info(BANK_INFO, parsable=True).split("\n", 1)[1],
+        )
+
+    def test_render_bank_info_verbose(self):
+        lines = fmt.render_bank_info(BANK_INFO, verbose=True).splitlines()
+        self.assertTrue(lines[0].endswith("Type"))
+        self.assertTrue(lines[2].endswith("--  Bank"))
+        self.assertTrue(lines[3].endswith("0.500  User"))
 
     # remove database and log file
     @classmethod
