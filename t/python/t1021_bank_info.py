@@ -144,6 +144,18 @@ class TestBankInfo(unittest.TestCase):
         with self.assertRaises(ValueError):
             b.bank_info(acct_conn, user="nonexistent_user")
 
+    # a user with the same name as a bank does not match the bank
+    def test_11_user_named_like_bank(self):
+        with self.assertRaisesRegex(ValueError, 'Could not find "root"'):
+            b.bank_info(acct_conn, user="root")
+
+        u.add_user(acct_conn, username="root", bank="A")
+        nodes = b.bank_info(acct_conn, user="root")["nodes"]
+        self.assertEqual(
+            [(node["shortname"], node["isuser"]) for node in nodes],
+            [("root", False), ("A", False), ("root", True)],
+        )
+
     # remove test database and log file
     @classmethod
     def tearDownClass(self):

@@ -10,8 +10,10 @@
 # SPDX-License-Identifier: LGPL-3.0
 ###############################################################
 import math
+import pwd
 import unittest
 from datetime import datetime
+from unittest import mock
 
 from fluxacct import util
 
@@ -58,6 +60,25 @@ class TestParseTimestamp(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, "not a valid timestamp"):
                     util.parse_timestamp(value)
+
+
+class TestDefaultBankInfoTarget(unittest.TestCase):
+    # with no user or bank, bank-info shows the user running the command
+    def test_no_target_is_caller(self):
+        with mock.patch("fluxacct.util.os.getuid", return_value=0):
+            self.assertEqual(
+                util.default_bank_info_target(None, None, None, None),
+                pwd.getpwuid(0).pw_name,
+            )
+
+    def test_target_is_unchanged(self):
+        with mock.patch("fluxacct.util.os.getuid", return_value=0):
+            self.assertEqual(
+                util.default_bank_info_target("user1", None, None, None), "user1"
+            )
+            for target in (("A", None, None), (None, "A", None), (None, None, "A")):
+                with self.subTest(target=target):
+                    self.assertIsNone(util.default_bank_info_target(None, *target))
 
 
 if __name__ == "__main__":

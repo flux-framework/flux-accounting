@@ -200,6 +200,13 @@ test_expect_success 'bank_info returns sharetree nodes in display order' '
 	jq -e ".bank_info.nodes[1].fshare == \"nan\"" bank_info.json
 '
 
+test_expect_success 'bank_info without a user or bank returns an error' '
+	test_must_fail as_guest $RAW_RPC accounting.bank_info "{}" \
+		>bank_info_no_target.out 2>&1 &&
+	grep "bank-info: ValueError: one of user, tree, tree_no_users, to_root is required" \
+		bank_info_no_target.out
+'
+
 test_expect_success 'run a job and fetch its job record' '
 	jobid=$(flux submit --wait-event=alloc hostname) &&
 	flux cancel ${jobid} &&
