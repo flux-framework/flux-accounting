@@ -418,26 +418,6 @@ class JobsFormatter(flux.util.OutputFormat):
         return output_str
 
 
-class KeyValueFormatter(AccountingFormatter):
-    """
-    Subclass of AccountingFormatter that includes a custom error message in the
-    case where a key-value pair does not exist in config_table.
-    """
-
-    @classmethod
-    def from_cursor(cls, cursor, key):
-        """
-        Initialize a KeyValueFormatter object with a SQLite cursor.
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            key: the key of the key-value pair.
-        """
-        return super().from_cursor(
-            cursor,
-            error_msg=f"key {key} not found in config_table",
-        )
-
-
 # helper functions for displaying the rows returned by the flux-accounting
 # service; each takes a result {"columns": [...], "rows": [...]}
 def render_rows(result, json_fmt=False, format_string=""):

@@ -45,7 +45,7 @@ class TestAccountingCLI(unittest.TestCase):
 
     # check parameters of config_table
     def test_01_check_config(self):
-        result = d.list_configs(conn)
+        result = fmt.render_rows(d.list_configs(conn))
         self.assertIn("priority_usage_reset_period | 2419200", result)
         self.assertIn("priority_decay_half_life    | 604800", result)
         self.assertIn("decay_factor                | 0.5", result)
@@ -62,7 +62,7 @@ class TestAccountingCLI(unittest.TestCase):
     def test_03_edit_configs_1(self, mock_input):
         d.edit_config(conn, ["priority_usage_reset_period=42d"])
         d.edit_config(conn, ["priority_decay_half_life=14d"])
-        result = d.list_configs(conn)
+        result = fmt.render_rows(d.list_configs(conn))
         self.assertIn("priority_usage_reset_period | 3628800", result)
         self.assertIn("priority_decay_half_life    | 1209600", result)
 
@@ -77,7 +77,7 @@ class TestAccountingCLI(unittest.TestCase):
     def test_05_edit_configs_2(self, mock_input):
         d.edit_config(conn, ["priority_usage_reset_period=16h"])
         d.edit_config(conn, ["priority_decay_half_life=8h"])
-        result = d.list_configs(conn)
+        result = fmt.render_rows(d.list_configs(conn))
         self.assertIn("priority_usage_reset_period | 57600", result)
         self.assertIn("priority_decay_half_life    | 28800", result)
 
@@ -92,7 +92,7 @@ class TestAccountingCLI(unittest.TestCase):
     def test_07_edit_configs_3(self, mock_input):
         d.edit_config(conn, ["priority_usage_reset_period=1h"])
         d.edit_config(conn, ["priority_decay_half_life=15m"])
-        result = d.list_configs(conn)
+        result = fmt.render_rows(d.list_configs(conn))
         self.assertIn("priority_usage_reset_period | 3600", result)
         self.assertIn("priority_decay_half_life    | 900", result)
 
@@ -151,7 +151,7 @@ class TestAccountingCLI(unittest.TestCase):
     @patch("builtins.input", return_value="y")
     def test_10_edit_configs_4(self, mock_input):
         d.edit_config(conn, ["priority_usage_reset_period=45m"])
-        result = d.list_configs(conn)
+        result = fmt.render_rows(d.list_configs(conn))
         self.assertIn("priority_usage_reset_period | 2700", result)
         self.assertIn("priority_decay_half_life    | 900", result)
 
