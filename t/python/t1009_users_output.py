@@ -42,7 +42,7 @@ class TestAccountingCLI(unittest.TestCase):
         u.add_user(conn, username="user1", bank="A")
 
         cur.execute("SELECT * FROM association_table")
-        formatter = fmt.AssociationFormatter(cur, "user1")
+        formatter = fmt.AssociationFormatter.from_cursor(cur, "user1")
 
         self.assertIsInstance(formatter, fmt.AssociationFormatter)
 

@@ -66,6 +66,15 @@ def accounting_rpc(handle, method, payload):
     return json.loads(result)
 
 
+def accounting_query(handle, method, payload):
+    """
+    Call a read method of the flux-accounting service and return its rows as
+    a list of dictionaries keyed by column name.
+    """
+    result = handle.rpc(f"accounting.{method}", payload).get()[method]
+    return [dict(zip(result["columns"], row)) for row in result["rows"]]
+
+
 def fetch_banks(handle, bank=None):
     """
     Return a dict of Bank objects, keyed by bank name, from the
@@ -207,7 +216,7 @@ def view_factor(conn, factor, json_fmt=False, format_string=""):
     """
     cur = conn.cursor()
     cur.execute("SELECT * FROM priority_factor_weight_table WHERE factor=?", (factor,))
-    formatter = fmt.PriorityFactorFormatter(cur, factor)
+    formatter = fmt.PriorityFactorFormatter.from_cursor(cur, factor)
     if format_string != "":
         return formatter.as_format_string(format_string)
     if json_fmt:
@@ -265,7 +274,7 @@ def list_factors(conn, cols=None, json_fmt=False, format_string=""):
     cur.execute(select_stmt)
 
     # initialize AccountingFormatter object
-    formatter = fmt.AccountingFormatter(cur)
+    formatter = fmt.AccountingFormatter.from_cursor(cur)
     if format_string != "":
         return formatter.as_format_string(format_string)
     if json_fmt:

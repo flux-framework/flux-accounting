@@ -319,7 +319,9 @@ def view_bank(
     cur.execute(select_stmt, (bank,))
 
     # initialize BankFormatter object
-    formatter = fmt.BankFormatter(cur, bank)
+    formatter = fmt.BankFormatter.from_cursor(
+        cur, error_msg=f"bank {bank} not found in bank_table"
+    )
 
     if format_string != "":
         return formatter.as_format_string(format_string)
@@ -483,7 +485,7 @@ def list_banks(
     cur.execute(select_stmt)
 
     # initialize AccountingFormatter object
-    formatter = fmt.AccountingFormatter(cur)
+    formatter = fmt.AccountingFormatter.from_cursor(cur)
     if format_string != "":
         return formatter.as_format_string(format_string)
     if json_fmt:

@@ -731,7 +731,7 @@ def view_config(conn, cursor, key, json_fmt=False, format_string=""):
     View a key-value pair from config_table.
     """
     cursor.execute("SELECT * FROM config_table WHERE key=?", (key,))
-    formatter = fmt.KeyValueFormatter(cursor, key)
+    formatter = fmt.KeyValueFormatter.from_cursor(cursor, key)
     if format_string != "":
         return formatter.as_format_string(format_string)
     if json_fmt:
@@ -753,7 +753,7 @@ def list_configs(conn, cursor, cols=None, json_fmt=False, format_string=""):
     cursor.execute(select_stmt)
 
     # initialize AccountingFormatter object
-    formatter = fmt.AccountingFormatter(cursor)
+    formatter = fmt.AccountingFormatter.from_cursor(cursor)
     if format_string != "":
         return formatter.as_format_string(format_string)
     if json_fmt:
