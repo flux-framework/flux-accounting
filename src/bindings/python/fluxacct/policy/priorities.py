@@ -106,14 +106,7 @@ def fetch_queues(handle, queue=None):
         handle: a Flux handle.
         queue: if set, only return this queue.
     """
-    try:
-        rows = accounting_rpc(handle, "list_queues", {"fields": "queue,priority"})
-    except OSError as exc:
-        # the service returns this error from AccountingFormatter when there
-        # are no queues
-        if "no results found" in str(exc):
-            return {}
-        raise
+    rows = accounting_query(handle, "list_queues", {"fields": ["queue", "priority"]})
     return {
         row["queue"]: Queue(name=row["queue"], priority=row["priority"])
         for row in rows

@@ -493,12 +493,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def view_queue(self, handle, watcher, msg, arg):
-        val = qu.view_queue(
-            self.conn,
-            msg.payload["queue"],
-            msg.payload.get("parsable"),
-            msg.payload.get("format"),
-        )
+        val = qu.view_queue(self.conn, msg.payload["queue"])
 
         payload = {"view_queue": val}
 
@@ -600,16 +595,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def list_queues(self, handle, watcher, msg, arg):
-        val = qu.list_queues(
-            self.conn,
-            (
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            msg.payload.get("json"),
-            msg.payload.get("format"),
-        )
+        val = qu.list_queues(self.conn, get_fields(msg.payload))
 
         payload = {"list_queues": val}
 

@@ -1840,6 +1840,12 @@ def select_accounting_function(args, parser):
         "list_banks": lambda result, args: fmt.render_rows(
             result, args.json, args.format
         ),
+        "view_queue": lambda result, args: fmt.render_view_rows(
+            result, args.parsable, args.format
+        ),
+        "list_queues": lambda result, args: fmt.render_rows(
+            result, args.json, args.format
+        ),
     }
 
     if args.func in render_map:
