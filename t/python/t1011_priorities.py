@@ -16,6 +16,7 @@ import textwrap
 import time
 
 from fluxacct.database import create as c
+from fluxacct.formatting import formatters as fmt
 from fluxacct.policy import priorities as prio
 
 
@@ -34,7 +35,7 @@ class TestAccountingCLI(unittest.TestCase):
 
     # view the information about a particular priority factor weight
     def test_01_view_priority_factor_weight_success(self):
-        test = prio.view_factor(conn, "fairshare")
+        test = fmt.render_rows(prio.view_factor(conn, "fairshare"))
         self.assertIn("fairshare | 100000", test)
 
     # trying to pass a factor that does not exist will raise a ValueError
@@ -45,7 +46,7 @@ class TestAccountingCLI(unittest.TestCase):
     # edit the weight for a particular priority factor
     def test_03_edit_priority_factor_weight_success(self):
         prio.edit_factor(conn, factor="fairshare", weight=999)
-        test = prio.view_factor(conn, "fairshare", json_fmt=True)
+        test = fmt.render_rows(prio.view_factor(conn, "fairshare"), json_fmt=True)
         self.assertIn('"weight": 999', test)
 
     # trying to edit a factor that does not exist will raise a ValueError
@@ -55,7 +56,7 @@ class TestAccountingCLI(unittest.TestCase):
 
     # list all of the factors in the table
     def test_05_list_factors_table(self):
-        test = prio.list_factors(conn)
+        test = fmt.render_rows(prio.list_factors(conn))
         self.assertIn("fairshare | 999", test)
         self.assertIn("queue     | 10000", test)
         self.assertIn("bank      | 0", test)
@@ -63,7 +64,7 @@ class TestAccountingCLI(unittest.TestCase):
 
     # list all of the factors in the table in JSON format
     def test_06_list_factors_json(self):
-        test = prio.list_factors(conn, json_fmt=True)
+        test = fmt.render_rows(prio.list_factors(conn), json_fmt=True)
         self.assertIn('"factor": "fairshare"', test)
         self.assertIn('"weight": 999', test)
         self.assertIn('"factor": "queue"', test)
@@ -75,7 +76,7 @@ class TestAccountingCLI(unittest.TestCase):
 
     # list all of the factors in the table with no weight
     def test_07_list_factors_custom(self):
-        test = prio.list_factors(conn, cols=["factor"])
+        test = fmt.render_rows(prio.list_factors(conn, cols=["factor"]))
         expected = textwrap.dedent("""\
         factor   
         ---------

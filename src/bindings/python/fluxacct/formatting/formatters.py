@@ -418,26 +418,6 @@ class JobsFormatter(flux.util.OutputFormat):
         return output_str
 
 
-class PriorityFactorFormatter(AccountingFormatter):
-    """
-    Subclass of AccountingFormatter that includes a custom error message in the
-    case where a factor does not exist in the priority_factor_weight_table.
-    """
-
-    @classmethod
-    def from_cursor(cls, cursor, factor):
-        """
-        Initialize a PriorityFactorFormatter object with a SQLite cursor.
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            factor: the name of the priority factor.
-        """
-        return super().from_cursor(
-            cursor,
-            error_msg=f"factor {factor} not found in priority_factor_weight_table",
-        )
-
-
 class KeyValueFormatter(AccountingFormatter):
     """
     Subclass of AccountingFormatter that includes a custom error message in the
