@@ -1867,6 +1867,7 @@ def select_accounting_function(args, parser):
         "list_factors": lambda result, args: fmt.render_rows(
             result, args.json, args.format
         ),
+        "view_usage_report": lambda result, args: fmt.render_usage_report(result),
         "view_config": lambda result, args: fmt.render_rows(
             result, args.json, args.format
         ),

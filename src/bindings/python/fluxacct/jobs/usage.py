@@ -179,55 +179,6 @@ def get_key(record, rtype):
     return f"{record.bank}:{record.username}"
 
 
-def format_header(rtype, tunit, sizebins):
-    """
-    Return a formatted header line.
-
-    Args:
-        rtype: The resource type.
-        tunit: The time unit.
-        sizebins: The job size bins.
-    """
-    if rtype is not None:
-        rtype = rtype.replace("by", "", 1)
-    else:
-        rtype = "association"
-
-    if tunit is None:
-        tunit = "sec"
-
-    if len(sizebins) < 2:
-        return "{:<26s}        total\n".format(rtype + "(node" + tunit + ")")
-    szstr = ""
-    for sizebin in sizebins:
-        szstr += " {:>13d}+".format(sizebin)
-    return "{:<24s}{}\n".format(rtype + "(node" + tunit + ")", szstr)
-
-
-def format_line(key, data, tunit, sizebins):
-    """
-    Return a formatted data line.
-
-    Args:
-        key: The prefix of the line.
-        data: The job usage value associated with the line.
-        tunit: The time unit.
-        sizebins: The job size bins.
-    """
-    divisor = 1
-    if tunit is not None and tunit == "hour":
-        divisor = 60 * 60
-    elif tunit is not None and tunit == "min":
-        divisor = 60
-
-    datastr = ""
-    for sizebin in sizebins:
-        value = data.get(sizebin, 0)
-        datastr += " {:>14.2f}".format(value / divisor)
-
-    return "{:<24s}{}\n".format(key, datastr)
-
-
 def view_usage_report(
     conn,
     start=None,
@@ -252,6 +203,11 @@ def view_usage_report(
         job_size_bins: A list of job sizes to bin data into.
         time_unit: The time unit used for calculating usage (per hour, minute, or
             second).
+
+    Returns:
+        {"report_type", "time_unit", "sizebins": [...], "rows": [{"key",
+        "values": [...]}, ...], "total": [...]}, with the usage in node-seconds
+        per job size bin and the rows sorted by total usage, largest first.
     """
     if start:
         start = util.parse_timestamp(start)
@@ -312,15 +268,16 @@ def view_usage_report(
                 total[sizebin] = total.get(sizebin, 0) + jobusage
                 break
 
-    result = ""
-    result += format_header(report_type, time_unit, sizebins)
-
-    for key in sorted(ktotal.keys(), key=lambda k: ktotal[k], reverse=True):
-        result += format_line(key, data[key], time_unit, sizebins)
-
-    result += format_line("TOTAL", total, time_unit, sizebins)
-
-    return result
+    return {
+        "report_type": report_type,
+        "time_unit": time_unit,
+        "sizebins": sizebins,
+        "rows": [
+            {"key": key, "values": [data[key].get(sb, 0) for sb in sizebins]}
+            for key in sorted(ktotal.keys(), key=lambda k: ktotal[k], reverse=True)
+        ],
+        "total": [total.get(sb, 0) for sb in sizebins],
+    }
 
 
 def clear_usage_period_columns(cur, bank):

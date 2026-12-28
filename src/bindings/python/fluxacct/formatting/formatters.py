@@ -417,6 +417,62 @@ def render_job_records(result, format_string=""):
     return JobsFormatter(" | ".join(parts)).build_table(job_records)
 
 
+def format_header(rtype, tunit, sizebins):
+    """
+    Return a formatted header line.
+
+    Args:
+        rtype: The resource type.
+        tunit: The time unit.
+        sizebins: The job size bins.
+    """
+    if rtype is not None:
+        rtype = rtype.replace("by", "", 1)
+    else:
+        rtype = "association"
+
+    if tunit is None:
+        tunit = "sec"
+
+    if len(sizebins) < 2:
+        return "{:<26s}        total\n".format(rtype + "(node" + tunit + ")")
+    szstr = ""
+    for sizebin in sizebins:
+        szstr += " {:>13d}+".format(sizebin)
+    return "{:<24s}{}\n".format(rtype + "(node" + tunit + ")", szstr)
+
+
+def format_line(key, values, tunit):
+    """
+    Return a formatted data line.
+
+    Args:
+        key: The prefix of the line.
+        values: The job usage in node-seconds for each job size bin.
+        tunit: The time unit.
+    """
+    divisor = 1
+    if tunit is not None and tunit == "hour":
+        divisor = 60 * 60
+    elif tunit is not None and tunit == "min":
+        divisor = 60
+
+    datastr = ""
+    for value in values:
+        datastr += " {:>14.2f}".format(value / divisor)
+
+    return "{:<24s}{}\n".format(key, datastr)
+
+
+def render_usage_report(result):
+    """Format the result of view-usage-report."""
+    tunit = result["time_unit"]
+    report = format_header(result["report_type"], tunit, result["sizebins"])
+    for row in result["rows"]:
+        report += format_line(row["key"], row["values"], tunit)
+    return report + format_line("TOTAL", result["total"], tunit)
+
+
 # general helper functions for displaying rows in the bank-info command
 def format_bank_info_header(verbose, parsable):
     """Format the header line for bank_info output."""
