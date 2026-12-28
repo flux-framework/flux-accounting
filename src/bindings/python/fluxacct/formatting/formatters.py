@@ -15,6 +15,30 @@ import string
 
 import flux.util
 import fluxacct.util as u
+from fluxacct.jobs.records import JobRecord
+
+JOB_RECORD_FIELDS = [
+    "jobid",
+    "username",
+    "userid",
+    "t_submit",
+    "t_run",
+    "t_inactive",
+    "nnodes",
+    "project",
+    "bank",
+    "requested_duration",
+    "actual_duration",
+    "duration_delta",
+]
+JOB_RECORD_FLOAT_FIELDS = {
+    "t_submit",
+    "t_run",
+    "t_inactive",
+    "requested_duration",
+    "actual_duration",
+    "duration_delta",
+}
 
 
 class AccountingFormatter:
@@ -419,7 +443,8 @@ class JobsFormatter(flux.util.OutputFormat):
 
 
 # helper functions for displaying the rows returned by the flux-accounting
-# service; each takes a result {"columns": [...], "rows": [...]}
+# service; each takes a result {"columns": [...], "rows": [...]}, except
+# render_job_records(), which takes {"jobs": [...]}
 def render_rows(result, json_fmt=False, format_string=""):
     """Format the rows of a list-* command: format string > JSON > table."""
     formatter = AccountingFormatter(result["columns"], result["rows"])
@@ -448,6 +473,41 @@ def render_view_user(result, parsable=False, list_banks=False, format_string="")
     if list_banks and not format_string:
         return "".join(f"{bank}\n" for bank in result["banks"])
     return render_view_rows(result, parsable, format_string)
+
+
+def render_job_records(result, format_string=""):
+    """
+    Format the result of view-job-records, a {"jobs": [...]} list of job
+    records, with format_string or a table sized to fit the records.
+    """
+    # "resources" is only in a record if the format string asked for it
+    job_records = [JobRecord(**{"resources": None, **job}) for job in result["jobs"]]
+
+    if format_string:
+        return JobsFormatter(format_string).build_table(job_records)
+
+    def field_str(record, field):
+        val = getattr(record, field)
+        if field in JOB_RECORD_FLOAT_FIELDS:
+            return f"{val:.2f}"
+        return str(val)
+
+    col_widths = {field: len(field) for field in JOB_RECORD_FIELDS}
+    for record in job_records:
+        for field in JOB_RECORD_FIELDS:
+            # make sure length of the field itself doesn't truncate header length
+            col_widths[field] = max(col_widths[field], len(field_str(record, field)))
+
+    # build a format string using the computed widths
+    parts = []
+    for field in JOB_RECORD_FIELDS:
+        width = col_widths[field]
+        if field in JOB_RECORD_FLOAT_FIELDS:
+            parts.append(f"{{{field}:<{width}.2f}}")
+        else:
+            parts.append(f"{{{field}:<{width}}}")
+
+    return JobsFormatter(" | ".join(parts)).build_table(job_records)
 
 
 # general helper functions for displaying rows in the bank-info command

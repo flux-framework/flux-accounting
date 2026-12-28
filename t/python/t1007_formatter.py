@@ -28,6 +28,24 @@ RESULT = {
     "rows": [["u1", 1, INTEGER_MAX], ["u2", 0, 5]],
 }
 
+# job records as returned by the flux-accounting service
+JOB = {
+    "userid": 50001,
+    "username": "u1",
+    "jobid": 1,
+    "t_submit": 0.0,
+    "t_run": 1.0,
+    "t_inactive": 11.0,
+    "nnodes": 1,
+    "ncores": 2,
+    "ngpus": 0,
+    "project": "",
+    "bank": "A",
+    "requested_duration": 60.0,
+    "actual_duration": 10.0,
+}
+JOBS = {"jobs": [JOB, {**JOB, "jobid": 2, "bank": "very_long_bank_name"}]}
+
 
 class TestAccountingCLI(unittest.TestCase):
     @classmethod
@@ -202,6 +220,40 @@ class TestAccountingCLI(unittest.TestCase):
         self.assertEqual(
             fmt.render_view_user(result, list_banks=True, format_string="{username}"),
             "username\nu1\nu2",
+        )
+
+    # the default job records table sizes each column to fit its values and
+    # uses the username sent by the service
+    def test_render_job_records_default(self):
+        lines = fmt.render_job_records(JOBS).splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertIn("| bank                |", lines[0])
+        self.assertIn("| A                   |", lines[1])
+        self.assertIn("| very_long_bank_name |", lines[2])
+        self.assertIn(f"| {'u1':<8} |", lines[1])
+        self.assertTrue(lines[1].rstrip().endswith("| 50.00"))
+
+    def test_render_job_records_format_string(self):
+        self.assertEqual(
+            fmt.render_job_records(JOBS, "{jobid.dec}|{username}|{bank}"),
+            "jobid.dec|username|bank\n1|u1|A\n2|u1|very_long_bank_name\n",
+        )
+
+    # "resources" is only sent when the format string uses it
+    def test_render_job_records_resources(self):
+        result = {"jobs": [{**JOB, "resources": "R"}]}
+        self.assertEqual(
+            fmt.render_job_records(result, "{resources}"), "resources\nR\n"
+        )
+
+    def test_render_job_records_unknown_field(self):
+        with self.assertRaisesRegex(ValueError, "Unknown format field: jobid.foo"):
+            fmt.render_job_records(JOBS, "{jobid.foo}")
+
+    # no job records prints only the header
+    def test_render_job_records_empty(self):
+        self.assertEqual(
+            fmt.render_job_records({"jobs": []}, "{jobid}|{bank}"), "jobid|bank\n"
         )
 
     # remove database and log file

@@ -1834,6 +1834,9 @@ def select_accounting_function(args, parser):
         "view_user": lambda result, args: fmt.render_view_user(
             result, args.parsable, args.list_banks, args.format
         ),
+        "view_job_records": lambda result, args: fmt.render_job_records(
+            result, args.format
+        ),
         "list_users": lambda result, args: fmt.render_rows(
             result, args.json, args.format
         ),
@@ -1875,6 +1878,9 @@ def select_accounting_function(args, parser):
         }
         if "fields" in data:
             data["fields"] = args.fields.split(",") if args.fields else None
+        if args.func == "view_job_records":
+            # only fetch the raw R of each job if the format string can use it
+            data["include_resources"] = "resources" in (args.format or "")
 
     if args.func in func_map:
         return_val = flux.Flux().rpc(func_map[args.func], data).get()

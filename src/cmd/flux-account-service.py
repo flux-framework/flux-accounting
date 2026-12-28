@@ -459,7 +459,7 @@ class AccountingService:
     def view_job_records(self, handle, watcher, msg, arg):
         val = j.view_jobs(
             self.conn,
-            msg.payload.get("format"),
+            msg.payload.get("include_resources", False),
             jobid=msg.payload.get("jobid"),
             user=msg.payload.get("user"),
             before_end_time=msg.payload.get("before_end_time"),
