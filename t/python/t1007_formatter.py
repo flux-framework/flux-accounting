@@ -38,7 +38,7 @@ class TestAccountingCLI(unittest.TestCase):
     def test_AccountingFormatter_empty(self):
         with self.assertRaises(ValueError):
             cur.execute("SELECT * FROM bank_table")
-            formatter = fmt.AccountingFormatter(cur)
+            formatter = fmt.AccountingFormatter.from_cursor(cur)
 
     # add some data to a table and re-initialize formatter
     def test_AccountingFormatter_with_banks(self):
@@ -48,27 +48,27 @@ class TestAccountingCLI(unittest.TestCase):
         b.add_bank(conn, bank="C", shares=1, parent_bank="root")
 
         cur.execute("SELECT * FROM bank_table")
-        formatter = fmt.AccountingFormatter(cur)
+        formatter = fmt.AccountingFormatter.from_cursor(cur)
 
         self.assertIsInstance(formatter, fmt.AccountingFormatter)
 
     # ensure formatter has the correct number of rows
     def test_formatter_get_rows(self):
         cur.execute("SELECT * FROM bank_table")
-        formatter = fmt.AccountingFormatter(cur)
+        formatter = fmt.AccountingFormatter.from_cursor(cur)
 
         self.assertEqual(len(formatter.get_rows()), 4)
 
     # ensure formatter retrieves only the column names passed by query
     def test_formatter_get_column_names_default(self):
         cur.execute("SELECT * FROM bank_table")
-        formatter = fmt.AccountingFormatter(cur)
+        formatter = fmt.AccountingFormatter.from_cursor(cur)
 
         self.assertEqual(formatter.get_column_names(), schema.BANK_TABLE)
 
     def test_formatter_get_column_names_custom(self):
         cur.execute("SELECT bank_id FROM bank_table")
-        formatter = fmt.AccountingFormatter(cur)
+        formatter = fmt.AccountingFormatter.from_cursor(cur)
 
         self.assertEqual(formatter.get_column_names(), ["bank_id"])
 

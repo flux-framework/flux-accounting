@@ -50,7 +50,7 @@ def view_project(conn, cur, project, parsable=False, format_string=None):
     # get the information pertaining to a project in the DB
     cur.execute("SELECT * FROM project_table where project=?", (project,))
 
-    formatter = fmt.ProjectFormatter(cur, project)
+    formatter = fmt.ProjectFormatter.from_cursor(cur, project)
 
     if format_string is not None:
         return formatter.as_format_string(format_string)
@@ -133,7 +133,7 @@ def list_projects(conn, cur, cols=None, json_fmt=False, format_string=None):
     cur.execute(select_stmt)
 
     # initialize AccountingFormatter object
-    formatter = fmt.AccountingFormatter(cur)
+    formatter = fmt.AccountingFormatter.from_cursor(cur)
     if format_string is not None:
         return formatter.as_format_string(format_string)
     if json_fmt:

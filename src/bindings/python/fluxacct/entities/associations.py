@@ -301,7 +301,7 @@ def view_user(
         cur.execute(
             "SELECT * FROM job_usage_per_association_table WHERE username=?", (user,)
         )
-        formatter = fmt.AccountingFormatter(cur)
+        formatter = fmt.AccountingFormatter.from_cursor(cur)
     else:
         sql.validate_columns(cols, schema.ASSOCIATION_TABLE)
         # construct SELECT statement
@@ -310,7 +310,7 @@ def view_user(
         )
         cur.execute(select_stmt, (user,))
         # initialize AssociationFormatter object
-        formatter = fmt.AssociationFormatter(cur, user)
+        formatter = fmt.AssociationFormatter.from_cursor(cur, user)
     if format_string != "":
         return formatter.as_format_string(format_string)
     if list_banks:
@@ -387,7 +387,7 @@ def list_users(conn, cur, cols=None, json_fmt=False, format_string="", **kwargs)
     cur.execute(select_stmt, tuple(params))
 
     # initialize AccountingFormatter object
-    formatter = fmt.AccountingFormatter(cur)
+    formatter = fmt.AccountingFormatter.from_cursor(cur)
     if format_string != "":
         return formatter.as_format_string(format_string)
     if json_fmt:

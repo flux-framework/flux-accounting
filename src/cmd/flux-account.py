@@ -17,6 +17,7 @@ import flux
 from flux.constants import FLUX_USERID_UNKNOWN
 from fluxacct.database import create as c
 from fluxacct.database import paths, schema
+from fluxacct.formatting import formatters as fmt
 from fluxacct.policy import priorities as prio
 from fluxacct.util import ArgumentParser, INTEGER_MAX
 
@@ -1827,10 +1828,34 @@ def select_accounting_function(args, parser):
         "list_configs": "accounting.list_configs",
     }
 
+    # map each read command to the function that formats the data the service
+    # returns for it
+    render_map = {}
+
+    if args.func in render_map:
+        # the output options are only used by the client
+        data = {
+            key: val
+            for key, val in data.items()
+            if key not in ("format", "json", "parsable")
+        }
+        if "fields" in data:
+            data["fields"] = args.fields.split(",") if args.fields else None
+
     if args.func in func_map:
         return_val = flux.Flux().rpc(func_map[args.func], data).get()
     else:
         parser.print_usage()
+        return
+
+    if args.func in render_map:
+        try:
+            output = render_map[args.func](return_val[args.func], args)
+        except Exception as exc:  # pylint: disable=broad-except
+            # keep the error shape of the service: "<topic>: <type>: <message>"
+            topic = args.func.replace("_", "-")
+            raise ValueError(f"{topic}: {type(exc).__name__}: {exc}") from exc
+        print(output)
         return
 
     if list(return_val.values())[0] != 0:

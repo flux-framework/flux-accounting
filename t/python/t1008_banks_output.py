@@ -40,7 +40,7 @@ class TestAccountingCLI(unittest.TestCase):
         b.add_bank(conn, bank="A", shares=1, parent_bank="root")
 
         cur.execute("SELECT * FROM bank_table")
-        formatter = fmt.AccountingFormatter(cur)
+        formatter = fmt.AccountingFormatter.from_cursor(cur)
 
         self.assertIsInstance(formatter, fmt.AccountingFormatter)
 

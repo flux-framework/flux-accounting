@@ -147,6 +147,22 @@ def check_payload(msg):
         check_format_string(payload["format"])
 
 
+def get_fields(payload):
+    """
+    Return the list of fields requested in payload, or None to select every
+    column.
+
+    Raises:
+        ValueError: fields is not a list of strings.
+    """
+    fields = payload.get("fields")
+    if not fields:
+        return None
+    if not isinstance(fields, list) or not all(isinstance(f, str) for f in fields):
+        raise ValueError("fields must be a list of strings")
+    return fields
+
+
 def respond_error(handle, msg, errstr):
     """
     Respond to msg with an error. Never raise, since an exception raised out

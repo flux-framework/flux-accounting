@@ -22,7 +22,7 @@ def view_queue(conn, cur, queue, parsable=False, format_string=""):
     # get the information pertaining to a queue in the DB
     cur.execute("SELECT * FROM queue_table where queue=?", (queue,))
 
-    formatter = fmt.QueueFormatter(cur, queue)
+    formatter = fmt.QueueFormatter.from_cursor(cur, queue)
 
     if format_string != "":
         return formatter.as_format_string(format_string)
@@ -184,7 +184,7 @@ def list_queues(conn, cur, cols=None, json_fmt=False, format_string=""):
     cur.execute(select_stmt)
 
     # initialize AccountingFormatter object
-    formatter = fmt.AccountingFormatter(cur)
+    formatter = fmt.AccountingFormatter.from_cursor(cur)
     if format_string != "":
         return formatter.as_format_string(format_string)
     if json_fmt:
