@@ -18,6 +18,7 @@ from flux.constants import FLUX_USERID_UNKNOWN
 from fluxacct.database import create as c
 from fluxacct.database import paths, schema
 from fluxacct.formatting import formatters as fmt
+from fluxacct.formatting import visuals as vis
 from fluxacct.policy import priorities as prio
 from fluxacct.util import ArgumentParser, INTEGER_MAX, default_bank_info_target
 
@@ -1867,6 +1868,7 @@ def select_accounting_function(args, parser):
         "list_factors": lambda result, args: fmt.render_rows(
             result, args.json, args.format
         ),
+        "show_usage": lambda result, args: vis.render_show_usage(result, args.table),
         "view_usage_report": lambda result, args: fmt.render_usage_report(result),
         "view_config": lambda result, args: fmt.render_rows(
             result, args.json, args.format

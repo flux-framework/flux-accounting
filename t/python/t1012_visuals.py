@@ -70,7 +70,9 @@ class TestAccountingCLI(unittest.TestCase):
         return vals
 
     def test_01_show_usage_associations_default(self):
-        test = vis.show_usage(conn, table="associations")
+        test = vis.render_show_usage(
+            vis.show_usage(conn, table="associations"), "associations"
+        )
         vals = self.extract_values(test)
         # ensure the order of the y-axis is in reverse order (i.e. largest job usage
         # value at the top of the graph)
@@ -85,7 +87,7 @@ class TestAccountingCLI(unittest.TestCase):
         self.assertEqual(y_axis[4].split("|")[0].strip(), "user1 / A")
 
     def test_02_show_usage_banks_default(self):
-        test = vis.show_usage(conn, table="banks")
+        test = vis.render_show_usage(vis.show_usage(conn, table="banks"), "banks")
         vals = self.extract_values(test)
         # ensure the order of the y-axis is in reverse order (i.e. largest job usage
         # value at the top of the graph)
@@ -98,7 +100,9 @@ class TestAccountingCLI(unittest.TestCase):
         self.assertEqual(y_axis[2].split("|")[0].strip(), "A")
 
     def test_03_show_usage_associations_custom(self):
-        test = vis.show_usage(conn, table="associations", limit=1)
+        test = vis.render_show_usage(
+            vis.show_usage(conn, table="associations", limit=1), "associations"
+        )
 
         y_axis = test.splitlines()
         # make sure only one result is returned
