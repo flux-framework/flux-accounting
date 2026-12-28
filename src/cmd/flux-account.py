@@ -1846,6 +1846,12 @@ def select_accounting_function(args, parser):
         "list_queues": lambda result, args: fmt.render_rows(
             result, args.json, args.format
         ),
+        "view_project": lambda result, args: fmt.render_view_rows(
+            result, args.parsable, args.format
+        ),
+        "list_projects": lambda result, args: fmt.render_rows(
+            result, args.json, args.format
+        ),
     }
 
     if args.func in render_map:

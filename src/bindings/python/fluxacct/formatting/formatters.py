@@ -418,25 +418,6 @@ class JobsFormatter(flux.util.OutputFormat):
         return output_str
 
 
-class ProjectFormatter(AccountingFormatter):
-    """
-    Subclass of AccountingFormatter that includes a custom error message in the
-    case where a project does not exist in the project_table.
-    """
-
-    @classmethod
-    def from_cursor(cls, cursor, project_name):
-        """
-        Initialize a ProjectFormatter object with a SQLite cursor.
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            project: the name of the project.
-        """
-        return super().from_cursor(
-            cursor, error_msg=f"project {project_name} not found in project_table"
-        )
-
-
 class PriorityFactorFormatter(AccountingFormatter):
     """
     Subclass of AccountingFormatter that includes a custom error message in the
