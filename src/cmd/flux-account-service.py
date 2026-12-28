@@ -704,12 +704,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def view_config(self, handle, watcher, msg, arg):
-        val = d.view_config(
-            conn=self.conn,
-            key=msg.payload["key"],
-            json_fmt=msg.payload.get("json"),
-            format_string=msg.payload.get("format"),
-        )
+        val = d.view_config(conn=self.conn, key=msg.payload["key"])
 
         payload = {"view_config": val}
 
@@ -732,14 +727,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def list_configs(self, handle, watcher, msg, arg):
-        val = d.list_configs(
-            conn=self.conn,
-            cols=(
-                msg.payload["fields"].split(",") if msg.payload.get("fields") else None
-            ),
-            json_fmt=msg.payload.get("json"),
-            format_string=msg.payload.get("format"),
-        )
+        val = d.list_configs(conn=self.conn, cols=get_fields(msg.payload))
 
         payload = {"list_configs": val}
 

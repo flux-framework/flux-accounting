@@ -131,7 +131,7 @@ class TestAccountingCLI(unittest.TestCase):
         d.edit_config(
             conn, ["priority_usage_reset_period=1200s", "priority_decay_half_life=400s"]
         )
-        result = d.list_configs(conn)
+        result = fmt.render_rows(d.list_configs(conn))
         self.assertIn("priority_usage_reset_period | 1200", result)
         self.assertIn("priority_decay_half_life    | 400", result)
 
@@ -184,7 +184,7 @@ class TestAccountingCLI(unittest.TestCase):
     @mock.patch("time.time", mock.MagicMock(return_value=2600))
     def test_04_edit_decay_factor(self, mock_input):
         d.edit_config(conn, ["decay_factor=0.1"])
-        result = d.list_configs(conn)
+        result = fmt.render_rows(d.list_configs(conn))
         print(result)
         self.assertIn("decay_factor                | 0.1", result)
 

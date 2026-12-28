@@ -1858,6 +1858,12 @@ def select_accounting_function(args, parser):
         "list_factors": lambda result, args: fmt.render_rows(
             result, args.json, args.format
         ),
+        "view_config": lambda result, args: fmt.render_rows(
+            result, args.json, args.format
+        ),
+        "list_configs": lambda result, args: fmt.render_rows(
+            result, args.json, args.format
+        ),
     }
 
     if args.func in render_map:
