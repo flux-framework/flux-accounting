@@ -173,6 +173,22 @@ test_expect_success 'a bad column in -o keeps the error shape of the service' '
 		bad_column.out
 '
 
+test_expect_success 'view_bank returns the bank, its tree, and its users' '
+	guest_rpc accounting.view_bank \
+		"{\"bank\":\"A\",\"tree\":true,\"users\":true}" >view_bank.json &&
+	jq -e ".view_bank.rows[0][1] == \"A\"" view_bank.json &&
+	jq -e ".view_bank.tree == [{type: \"user\", depth: 0, bank: \"A\",
+		username: \"user1\", shares: 1, job_usage: 0.0, fairshare: 0.5,
+		active: 1}]" view_bank.json &&
+	jq -e ".view_bank.users.rows[0][0] == \"user1\"" view_bank.json
+'
+
+test_expect_success 'view-bank -P without -t returns an error' '
+	test_must_fail as_guest flux account view-bank A -P >parsable.out 2>&1 &&
+	grep "view-bank: ValueError: -P/--parsable can only be passed with -t/--tree" \
+		parsable.out
+'
+
 test_expect_success 'run a job and fetch its job record' '
 	jobid=$(flux submit --wait-event=alloc hostname) &&
 	flux cancel ${jobid} &&
