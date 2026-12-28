@@ -19,7 +19,7 @@ from fluxacct.database import create as c
 from fluxacct.database import paths, schema
 from fluxacct.formatting import formatters as fmt
 from fluxacct.policy import priorities as prio
-from fluxacct.util import ArgumentParser, INTEGER_MAX
+from fluxacct.util import ArgumentParser, INTEGER_MAX, default_bank_info_target
 
 
 def add_path_arg(parser):
@@ -1893,6 +1893,11 @@ def select_accounting_function(args, parser):
         if args.func == "view_job_records":
             # only fetch the raw R of each job if the format string can use it
             data["include_resources"] = "resources" in (args.format or "")
+        if args.func == "bank_info":
+            # the service cannot tell who is running the command
+            data["user"] = default_bank_info_target(
+                args.user, args.tree, args.tree_no_users, args.to_root
+            )
 
     if args.func in func_map:
         return_val = flux.Flux().rpc(func_map[args.func], data).get()

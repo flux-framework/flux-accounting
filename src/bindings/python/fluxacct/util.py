@@ -10,6 +10,7 @@
 # SPDX-License-Identifier: LGPL-3.0
 ###############################################################
 import argparse
+import os
 import pwd
 import math
 import logging
@@ -118,6 +119,16 @@ def get_username(userid):
         return pwd.getpwuid(userid).pw_name
     except KeyError:
         return str(userid)
+
+
+def default_bank_info_target(user, tree, tree_no_users, to_root):
+    """
+    Return the user to show in bank-info: the user running the command if no
+    user or bank is given, or else user unchanged.
+    """
+    if user is None and tree is None and tree_no_users is None and to_root is None:
+        return get_username(os.getuid())
+    return user
 
 
 def parse_timestamp(timestamp):

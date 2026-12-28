@@ -11,8 +11,6 @@
 ###############################################################
 import math
 import sqlite3
-import os
-import pwd
 
 from fluxacct.database import schema
 from fluxacct.database import sql
@@ -579,9 +577,10 @@ def bank_info(
     # determine which bank/user we're querying
     bank = tree or tree_no_users or to_root
 
-    # get current user if no user or bank specified
+    # the service runs as a different user than the caller, so the caller
+    # has to say who or what to show
     if bank is None and user is None:
-        user = pwd.getpwuid(os.getuid()).pw_name
+        raise ValueError("one of user, tree, tree_no_users, to_root is required")
 
     # if querying a user, get their default bank
     default_bank = None
@@ -596,10 +595,13 @@ def bank_info(
     # build the tree structure from the database
     sharetree = _build_sharetree(cur)
 
-    # find the target node(s)
+    # find the target node(s); a user can have the same name as a bank (e.g.
+    # "root"), so only match users when looking for a user
     target_name = user if user else bank
     target_nodes = [
-        node for node in sharetree.values() if node["shortname"] == target_name
+        node
+        for node in sharetree.values()
+        if node["shortname"] == target_name and (node["isuser"] or not user)
     ]
 
     if not target_nodes:
