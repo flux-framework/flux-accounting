@@ -22,6 +22,7 @@ from unittest import mock
 from fluxacct.database import create as c
 from fluxacct.database import info as d
 from fluxacct.entities import associations as u
+from fluxacct.formatting import formatters as fmt
 from fluxacct.entities import banks as b
 from fluxacct.jobs import records as j
 from fluxacct.jobs import usage as jobs
@@ -97,7 +98,9 @@ class TestAccountingCLI(unittest.TestCase):
     @mock.patch("time.time", mock.MagicMock(return_value=600))
     def test_01_update_usage(self):
         jobs.update_job_usage(conn)
-        total_usage = u.view_user(conn, user="user1", format_string="{job_usage}")
+        total_usage = fmt.render_view_rows(
+            u.view_user(conn, user="user1"), format_string="{job_usage}"
+        )
         # association as a total job usage of 100.0
         self.assertIn("100.0", total_usage)
         # association has the following job usage breakdown:
@@ -106,7 +109,7 @@ class TestAccountingCLI(unittest.TestCase):
         # ------------------
         # 100 | 0  | 0  | 0
         job_usage_breakdown = ast.literal_eval(
-            u.view_user(conn, user="user1", job_usage=True)
+            fmt.render_view_rows(u.view_user(conn, user="user1", job_usage=True))
         )
         self.assertEqual(len(job_usage_breakdown), 4)
         self.assertEqual(job_usage_breakdown[0]["value"], 100.0)
@@ -138,7 +141,9 @@ class TestAccountingCLI(unittest.TestCase):
         ).fetchall()
         self.assertEqual(len(num_rows), 3)
 
-        total_usage = u.view_user(conn, user="user1", format_string="{job_usage}")
+        total_usage = fmt.render_view_rows(
+            u.view_user(conn, user="user1"), format_string="{job_usage}"
+        )
         self.assertIn("0.0", total_usage)
         # association has the following job usage breakdown:
         #
@@ -146,7 +151,7 @@ class TestAccountingCLI(unittest.TestCase):
         # ---------------
         # 0   | 0  | 0  |
         job_usage_breakdown = ast.literal_eval(
-            u.view_user(conn, user="user1", job_usage=True)
+            fmt.render_view_rows(u.view_user(conn, user="user1", job_usage=True))
         )
         self.assertEqual(len(job_usage_breakdown), 3)
         self.assertEqual(job_usage_breakdown[0]["value"], 0.0)
@@ -161,10 +166,12 @@ class TestAccountingCLI(unittest.TestCase):
         self.insert_job(2, 50001, "A", 100, 2300, 2400)
         jobs.update_job_usage(conn)
 
-        total_usage = u.view_user(conn, user="user1", format_string="{job_usage}")
+        total_usage = fmt.render_view_rows(
+            u.view_user(conn, user="user1"), format_string="{job_usage}"
+        )
         self.assertIn("100.0", total_usage)
         job_usage_breakdown = ast.literal_eval(
-            u.view_user(conn, user="user1", job_usage=True)
+            fmt.render_view_rows(u.view_user(conn, user="user1", job_usage=True))
         )
         self.assertEqual(len(job_usage_breakdown), 3)
         self.assertEqual(job_usage_breakdown[0]["value"], 100.0)
@@ -187,10 +194,12 @@ class TestAccountingCLI(unittest.TestCase):
         self.insert_job(3, 50001, "A", 100, 2100, 3100)
         jobs.update_job_usage(conn)
 
-        total_usage = u.view_user(conn, user="user1", format_string="{job_usage}")
+        total_usage = fmt.render_view_rows(
+            u.view_user(conn, user="user1"), format_string="{job_usage}"
+        )
         self.assertIn("1000.0", total_usage)
         job_usage_breakdown = ast.literal_eval(
-            u.view_user(conn, user="user1", job_usage=True)
+            fmt.render_view_rows(u.view_user(conn, user="user1", job_usage=True))
         )
         self.assertEqual(len(job_usage_breakdown), 3)
         self.assertEqual(job_usage_breakdown[0]["value"], 1000.0)
@@ -200,10 +209,12 @@ class TestAccountingCLI(unittest.TestCase):
     @mock.patch("time.time", mock.MagicMock(return_value=3600))
     def test_06_update_usage_new_decay_factor(self):
         jobs.update_job_usage(conn)
-        total_usage = u.view_user(conn, user="user1", format_string="{job_usage}")
+        total_usage = fmt.render_view_rows(
+            u.view_user(conn, user="user1"), format_string="{job_usage}"
+        )
         self.assertIn("100.0", total_usage)
         job_usage_breakdown = ast.literal_eval(
-            u.view_user(conn, user="user1", job_usage=True)
+            fmt.render_view_rows(u.view_user(conn, user="user1", job_usage=True))
         )
         self.assertEqual(len(job_usage_breakdown), 3)
         self.assertEqual(job_usage_breakdown[0]["value"], 0.0)

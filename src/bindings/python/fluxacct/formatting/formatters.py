@@ -336,43 +336,6 @@ class BankFormatter(AccountingFormatter):
             return info + f"\n\nno users under {bank}"
 
 
-class AssociationFormatter(AccountingFormatter):
-    """
-    Subclass of AccountingFormatter, specific to associations in the flux-accounting
-    database.
-    """
-
-    @classmethod
-    def from_cursor(cls, cursor, username):
-        """
-        Initialize an AssociationFormatter object with a SQLite cursor.
-
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            username: the username of the association.
-        """
-        formatter = super().from_cursor(
-            cursor, error_msg=f"user {username} not found in association_table"
-        )
-        formatter.username = username
-        return formatter
-
-    def list_banks(self):
-        """
-        Return all of the banks that the user belongs to with each bank
-        on its own line.
-        """
-        self.cursor.execute(
-            "SELECT bank FROM association_table WHERE username=?", (self.username,)
-        )
-        result = self.cursor.fetchall()
-        banks = ""
-        for bank in result:
-            banks += f"{str(bank['bank'])}\n"
-
-        return banks
-
-
 class JobsFormatter(flux.util.OutputFormat):
     """
     Store a parsed version of an output format string for JobRecord objects,

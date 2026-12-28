@@ -127,8 +127,8 @@ def check_association(handle, username, bank=None):
     service, or none in bank if bank is set.
     """
     try:
-        rows = accounting_rpc(
-            handle, "view_user", {"username": username, "fields": "bank"}
+        rows = accounting_query(
+            handle, "view_user", {"username": username, "fields": ["bank"]}
         )
     except OSError as exc:
         # view_user returns this error when the user has no association

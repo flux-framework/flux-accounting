@@ -301,15 +301,9 @@ class AccountingService:
         val = u.view_user(
             self.conn,
             msg.payload["username"],
-            msg.payload.get("parsable"),
-            (
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            msg.payload.get("list_banks"),
-            msg.payload.get("format"),
-            msg.payload.get("job_usage"),
+            cols=get_fields(msg.payload),
+            list_banks=msg.payload.get("list_banks"),
+            job_usage=msg.payload.get("job_usage"),
         )
 
         payload = {"view_user": val}
@@ -320,13 +314,7 @@ class AccountingService:
     def list_users(self, handle, watcher, msg, arg):
         val = u.list_users(
             self.conn,
-            cols=(
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            json_fmt=msg.payload.get("json"),
-            format_string=msg.payload.get("format"),
+            cols=get_fields(msg.payload),
             active=msg.payload.get("active"),
             bank=msg.payload.get("bank"),
             shares=msg.payload.get("shares"),

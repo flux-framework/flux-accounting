@@ -21,6 +21,7 @@ from unittest import mock
 from flux.constants import FLUX_USERID_UNKNOWN
 from fluxacct.database import create as c
 from fluxacct.entities import associations as u
+from fluxacct.formatting import formatters as fmt
 from fluxacct.entities import banks as b
 
 
@@ -332,7 +333,9 @@ class TestAccountingCLI(unittest.TestCase):
 
     # set job_usage to True to get breakdown of job usage
     def test_20_view_user_job_usage_no_usage(self):
-        result = u.view_user(acct_conn, user="test_user1", job_usage=True)
+        result = fmt.render_view_rows(
+            u.view_user(acct_conn, user="test_user1", job_usage=True)
+        )
 
         self.assertIn("username", result)
         self.assertIn("bank", result)
@@ -354,7 +357,9 @@ class TestAccountingCLI(unittest.TestCase):
             "WHERE username='test_user5' AND bank='A' AND period=1"
         )
         acct_conn.commit()
-        result = u.view_user(acct_conn, user="test_user5", job_usage=True)
+        result = fmt.render_view_rows(
+            u.view_user(acct_conn, user="test_user5", job_usage=True)
+        )
         self.assertIn("1.23", result)
         self.assertIn("4.56", result)
 
