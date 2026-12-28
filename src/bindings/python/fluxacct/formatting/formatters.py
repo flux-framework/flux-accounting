@@ -52,25 +52,6 @@ class AccountingFormatter:
         """
         self.column_names = list(column_names)
         self.rows = rows
-        self.cursor = None
-
-    @classmethod
-    def from_cursor(cls, cursor, error_msg="no results found in query"):
-        """
-        Initialize a formatter with the results of a query in a SQLite cursor.
-        Temporary, until every command gets its data from the service.
-
-        Raises:
-            ValueError: the query did not fetch any results.
-        """
-        formatter = cls(
-            [description[0] for description in cursor.description], cursor.fetchall()
-        )
-        if not formatter.rows:
-            # the SQL query didn't fetch any results; raise an Exception
-            raise ValueError(error_msg)
-        formatter.cursor = cursor
-        return formatter
 
     def _transform_row(self, row):
         """Transform display values in a row before formatting."""
@@ -93,7 +74,7 @@ class AccountingFormatter:
 
     def get_rows(self):
         """
-        Return all rows fetched by the cursor.
+        Return all rows of the query result.
 
         Returns:
             list: list of tuples representing rows of data.

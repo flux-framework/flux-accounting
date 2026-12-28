@@ -17,6 +17,7 @@ import time
 
 from fluxacct.database import create as c
 from fluxacct.database import schema
+from fluxacct.database import sql
 from fluxacct.entities import associations as u
 from fluxacct.entities import banks as b
 from fluxacct.formatting import formatters as fmt
@@ -41,7 +42,8 @@ class TestAccountingCLI(unittest.TestCase):
         b.add_bank(conn, bank="A", shares=1, parent_bank="root")
 
         cur.execute("SELECT * FROM bank_table")
-        formatter = fmt.AccountingFormatter.from_cursor(cur)
+        result = sql.query_result(cur)
+        formatter = fmt.AccountingFormatter(result["columns"], result["rows"])
 
         self.assertIsInstance(formatter, fmt.AccountingFormatter)
 

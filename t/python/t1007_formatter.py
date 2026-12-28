@@ -81,6 +81,12 @@ BANK_INFO = {
 }
 
 
+def formatter_from(cur):
+    """Build an AccountingFormatter from the last query run by cur."""
+    result = sql.query_result(cur)
+    return fmt.AccountingFormatter(result["columns"], result["rows"])
+
+
 class TestAccountingCLI(unittest.TestCase):
     @classmethod
     def setUpClass(self):
@@ -94,12 +100,6 @@ class TestAccountingCLI(unittest.TestCase):
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
 
-    # initialize Formatter object with no data in Cursor object
-    def test_AccountingFormatter_empty(self):
-        with self.assertRaises(ValueError):
-            cur.execute("SELECT * FROM bank_table")
-            formatter = fmt.AccountingFormatter.from_cursor(cur)
-
     # add some data to a table and re-initialize formatter
     def test_AccountingFormatter_with_banks(self):
         b.add_bank(conn, bank="root", shares=1)
@@ -108,27 +108,27 @@ class TestAccountingCLI(unittest.TestCase):
         b.add_bank(conn, bank="C", shares=1, parent_bank="root")
 
         cur.execute("SELECT * FROM bank_table")
-        formatter = fmt.AccountingFormatter.from_cursor(cur)
+        formatter = formatter_from(cur)
 
         self.assertIsInstance(formatter, fmt.AccountingFormatter)
 
     # ensure formatter has the correct number of rows
     def test_formatter_get_rows(self):
         cur.execute("SELECT * FROM bank_table")
-        formatter = fmt.AccountingFormatter.from_cursor(cur)
+        formatter = formatter_from(cur)
 
         self.assertEqual(len(formatter.get_rows()), 4)
 
     # ensure formatter retrieves only the column names passed by query
     def test_formatter_get_column_names_default(self):
         cur.execute("SELECT * FROM bank_table")
-        formatter = fmt.AccountingFormatter.from_cursor(cur)
+        formatter = formatter_from(cur)
 
         self.assertEqual(formatter.get_column_names(), schema.BANK_TABLE)
 
     def test_formatter_get_column_names_custom(self):
         cur.execute("SELECT bank_id FROM bank_table")
-        formatter = fmt.AccountingFormatter.from_cursor(cur)
+        formatter = formatter_from(cur)
 
         self.assertEqual(formatter.get_column_names(), ["bank_id"])
 

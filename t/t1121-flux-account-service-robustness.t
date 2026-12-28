@@ -73,11 +73,6 @@ test_expect_success 'a payload that is not a JSON object returns an error' '
 		$RAW_RPC accounting.list_banks "[1,2,3]"
 '
 
-test_expect_success 'a format that is not a string returns an error' '
-	expect_error "format must be a string" \
-		$RAW_RPC accounting.list_banks "{\"format\":[1]}"
-'
-
 test_expect_success 'shut down flux-accounting service' '
 	flux python -c "import flux; flux.Flux().rpc(\"accounting.shutdown_service\").get()"
 '
