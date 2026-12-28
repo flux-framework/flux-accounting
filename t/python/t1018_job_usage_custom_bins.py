@@ -21,6 +21,7 @@ from unittest.mock import patch
 from fluxacct.database import create as c
 from fluxacct.database import info as d
 from fluxacct.entities import associations as u
+from fluxacct.formatting import formatters as fmt
 from fluxacct.entities import banks as b
 
 
@@ -50,7 +51,7 @@ class TestAccountingCLI(unittest.TestCase):
         self.assertIn("decay_factor                | 0.5", result)
 
     def test_02_check_job_usage_per_association(self):
-        result = u.view_user(conn, user="user1", job_usage=True)
+        result = fmt.render_view_rows(u.view_user(conn, user="user1", job_usage=True))
         # evaluate the string as a Python list of dictionaries
         self.assertEqual(len(ast.literal_eval(result)), 4)
 
@@ -66,7 +67,7 @@ class TestAccountingCLI(unittest.TestCase):
         self.assertIn("priority_decay_half_life    | 1209600", result)
 
     def test_04_reconfigure_bins_1(self):
-        result = u.view_user(conn, user="user1", job_usage=True)
+        result = fmt.render_view_rows(u.view_user(conn, user="user1", job_usage=True))
         # evaluate the string as a Python list of dictionaries
         self.assertEqual(len(ast.literal_eval(result)), 3)
 
@@ -81,7 +82,7 @@ class TestAccountingCLI(unittest.TestCase):
         self.assertIn("priority_decay_half_life    | 28800", result)
 
     def test_06_reconfigure_bins_2(self):
-        result = u.view_user(conn, user="user1", job_usage=True)
+        result = fmt.render_view_rows(u.view_user(conn, user="user1", job_usage=True))
         # evaluate the string as a Python list of dictionaries
         self.assertEqual(len(ast.literal_eval(result)), 2)
 
@@ -96,7 +97,7 @@ class TestAccountingCLI(unittest.TestCase):
         self.assertIn("priority_decay_half_life    | 900", result)
 
     def test_08_reconfigure_bins_3(self):
-        result = u.view_user(conn, user="user1", job_usage=True)
+        result = fmt.render_view_rows(u.view_user(conn, user="user1", job_usage=True))
         # evaluate the string as a Python list of dictionaries
         self.assertEqual(len(ast.literal_eval(result)), 4)
 

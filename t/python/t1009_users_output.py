@@ -35,16 +35,16 @@ class TestAccountingCLI(unittest.TestCase):
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
 
-    # add some associations, initialize formatter
-    def test_AccountingFormatter_with_associations(self):
+    # add some associations; view_user() returns their rows and banks as data
+    def test_add_associations_view_data(self):
         b.add_bank(conn, bank="root", shares=1)
         b.add_bank(conn, bank="A", shares=1, parent_bank="root")
         u.add_user(conn, username="user1", bank="A")
 
-        cur.execute("SELECT * FROM association_table")
-        formatter = fmt.AssociationFormatter.from_cursor(cur, "user1")
-
-        self.assertIsInstance(formatter, fmt.AssociationFormatter)
+        self.assertEqual(
+            u.view_user(conn, user="user1", cols=["username", "bank"], list_banks=True),
+            {"columns": ["username", "bank"], "rows": [["user1", "A"]], "banks": ["A"]},
+        )
 
     def test_default_columns_association_table(self):
         cur.execute("PRAGMA table_info (association_table)")
@@ -69,8 +69,10 @@ class TestAccountingCLI(unittest.TestCase):
           }
         ]
         """)
-        test = u.view_user(
-            conn, user="user1", cols=["active", "username", "bank", "shares"]
+        test = fmt.render_view_rows(
+            u.view_user(
+                conn, user="user1", cols=["active", "username", "bank", "shares"]
+            )
         )
         self.assertEqual(expected.strip(), test.strip())
 
@@ -80,11 +82,11 @@ class TestAccountingCLI(unittest.TestCase):
         -------+----------+------+-------
         true   | user1    | A    | 1  
         """)
-        test = u.view_user(
-            conn,
-            user="user1",
+        test = fmt.render_view_rows(
+            u.view_user(
+                conn, user="user1", cols=["active", "username", "bank", "shares"]
+            ),
             parsable=True,
-            cols=["active", "username", "bank", "shares"],
         )
         self.assertEqual(expected.strip(), test.strip())
 

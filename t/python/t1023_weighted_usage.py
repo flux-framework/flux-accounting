@@ -23,6 +23,7 @@ from flux.constants import FLUX_USERID_UNKNOWN
 from fluxacct.database import create as c
 from fluxacct.database import info as d
 from fluxacct.entities import associations as u
+from fluxacct.formatting import formatters as fmt
 from fluxacct.entities import banks as b
 from fluxacct.jobs import records as j
 from fluxacct.jobs import usage as jobs
@@ -145,7 +146,9 @@ class TestWeightedUsage(unittest.TestCase):
 
         # with default weights, usage for this job becomes:
         # ((1 * 1.0) + (4 * 0.0) + (1 * 0.0)) * 100 = 100.0
-        total_usage = u.view_user(conn, user="user1", format_string="{job_usage}")
+        total_usage = fmt.render_view_rows(
+            u.view_user(conn, user="user1"), format_string="{job_usage}"
+        )
         self.assertIn("100.0", total_usage)
 
     @mock.patch("time.time", mock.MagicMock(return_value=1200))
@@ -165,7 +168,9 @@ class TestWeightedUsage(unittest.TestCase):
 
         # with the core weight now set to 1.0, usage becomes:
         # ((1 * 1.0) + (4 * 1.0) + (0 * 0.0)) * 100 = 500.0
-        total_usage = u.view_user(conn, user="user1", format_string="{job_usage}")
+        total_usage = fmt.render_view_rows(
+            u.view_user(conn, user="user1"), format_string="{job_usage}"
+        )
         self.assertIn("500.0", total_usage)
 
     @mock.patch("time.time", mock.MagicMock(return_value=2400))
@@ -180,7 +185,9 @@ class TestWeightedUsage(unittest.TestCase):
 
         # with the GPU weight now configured, usage becomes:
         # ((1 * 1.0) + (4 * 0.0) + (2 * 10.0)) * 100 = 2100.0
-        total_usage = u.view_user(conn, user="user1", format_string="{job_usage}")
+        total_usage = fmt.render_view_rows(
+            u.view_user(conn, user="user1"), format_string="{job_usage}"
+        )
         self.assertIn("2100.0", total_usage)
 
     @mock.patch("time.time", mock.MagicMock(return_value=3600))
@@ -195,7 +202,9 @@ class TestWeightedUsage(unittest.TestCase):
 
         # with weights (1.0, 0.5, 5.0), usage becomes:
         # ((1 * 1.0) + (8 * 0.5) + (2 * 5.0)) * 100 = (2 + 4 + 10) * 100 = 1500.0
-        total_usage = u.view_user(conn, user="user1", format_string="{job_usage}")
+        total_usage = fmt.render_view_rows(
+            u.view_user(conn, user="user1"), format_string="{job_usage}"
+        )
         self.assertIn("1500.0", total_usage)
 
     # test get_usage_weights helper function
@@ -238,7 +247,9 @@ class TestWeightedUsage(unittest.TestCase):
         self.insert_job(5, 50001, "A", 1, 499, 599, ncores=4, ngpus=0)
         jobs.update_job_usage(conn)
 
-        total_usage = u.view_user(conn, user="user1", format_string="{job_usage}")
+        total_usage = fmt.render_view_rows(
+            u.view_user(conn, user="user1"), format_string="{job_usage}"
+        )
         self.assertIn("100.0", total_usage)
 
     def test_08_resource_weight_not_a_number(self):

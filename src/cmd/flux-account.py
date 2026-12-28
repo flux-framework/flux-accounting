@@ -1830,7 +1830,14 @@ def select_accounting_function(args, parser):
 
     # map each read command to the function that formats the data the service
     # returns for it
-    render_map = {}
+    render_map = {
+        "view_user": lambda result, args: fmt.render_view_user(
+            result, args.parsable, args.list_banks, args.format
+        ),
+        "list_users": lambda result, args: fmt.render_rows(
+            result, args.json, args.format
+        ),
+    }
 
     if args.func in render_map:
         # the output options are only used by the client
