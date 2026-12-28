@@ -207,6 +207,17 @@ test_expect_success 'bank_info without a user or bank returns an error' '
 		bank_info_no_target.out
 '
 
+test_expect_success 'show_usage returns columns and rows' '
+	guest_rpc accounting.show_usage "{\"table\":\"associations\",\"limit\":10}" \
+		>show_usage_assoc.json &&
+	jq -e ".show_usage == {columns: [\"username\",\"bank\",\"job_usage\"],
+		rows: [[\"user1\",\"A\",0.0]]}" show_usage_assoc.json &&
+	guest_rpc accounting.show_usage "{\"table\":\"banks\",\"limit\":10}" \
+		>show_usage_banks.json &&
+	jq -e ".show_usage == {columns: [\"bank\",\"job_usage\"],
+		rows: [[\"A\",0.0]]}" show_usage_banks.json
+'
+
 test_expect_success 'run a job and fetch its job record' '
 	jobid=$(flux submit --wait-event=alloc hostname) &&
 	flux cancel ${jobid} &&

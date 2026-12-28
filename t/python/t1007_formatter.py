@@ -20,6 +20,7 @@ from fluxacct.database import schema
 from fluxacct.database import sql
 from fluxacct.entities import banks as b
 from fluxacct.formatting import formatters as fmt
+from fluxacct.formatting import visuals as vis
 from fluxacct.util import INTEGER_MAX
 
 # rows as returned by the flux-accounting service
@@ -362,6 +363,30 @@ class TestAccountingCLI(unittest.TestCase):
             fmt.render_usage_report(report),
             f"{'bank(nodesec)':<26}        total\n{'TOTAL':<24} {'0.00':>14}\n",
         )
+
+    # show-usage labels each bar by association or bank and draws bars in
+    # proportion to job_usage
+    def test_render_show_usage(self):
+        assoc = {
+            "columns": ["username", "bank", "job_usage"],
+            "rows": [["u1", "A", 10.0], ["u22", "B", 5.0]],
+        }
+        lines = vis.render_show_usage(assoc, "associations").splitlines()
+        self.assertTrue(lines[0].startswith("u1 / A  | "))
+        self.assertTrue(lines[1].startswith("u22 / B | "))
+        self.assertTrue(lines[0].endswith(" 10.00"))
+        bar_len = [len(line.split("|")[1].strip().split()[0]) for line in lines]
+        self.assertGreater(bar_len[0], bar_len[1])
+        self.assertGreater(bar_len[1], 0)
+
+        banks = {"columns": ["bank", "job_usage"], "rows": [["A", 0.0]]}
+        self.assertEqual(
+            vis.render_show_usage(banks, "banks").split("|")[0].strip(), "A"
+        )
+
+    def test_render_show_usage_empty(self):
+        empty = {"columns": ["bank", "job_usage"], "rows": []}
+        self.assertEqual(vis.render_show_usage(empty, "banks"), "no data to display")
 
     # remove database and log file
     @classmethod
