@@ -588,12 +588,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def view_factor(self, handle, watcher, msg, arg):
-        val = prio.view_factor(
-            conn=self.conn,
-            factor=msg.payload["factor"],
-            json_fmt=msg.payload.get("json"),
-            format_string=msg.payload.get("format"),
-        )
+        val = prio.view_factor(conn=self.conn, factor=msg.payload["factor"])
 
         payload = {"view_factor": val}
 
@@ -611,14 +606,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def list_factors(self, handle, watcher, msg, arg):
-        val = prio.list_factors(
-            conn=self.conn,
-            cols=(
-                msg.payload["fields"].split(",") if msg.payload.get("fields") else None
-            ),
-            json_fmt=msg.payload.get("json"),
-            format_string=msg.payload.get("format"),
-        )
+        val = prio.list_factors(conn=self.conn, cols=get_fields(msg.payload))
 
         payload = {"list_factors": val}
 

@@ -16,7 +16,6 @@ from flux.job.JobID import JobID
 from fluxacct.database import schema
 from fluxacct.database import sql
 from fluxacct.policy import constants
-from fluxacct.formatting import formatters as fmt
 from fluxacct import util
 
 
@@ -56,16 +55,6 @@ class Queue:
 #                     Helper Functions                        #
 #                                                             #
 ###############################################################
-def accounting_rpc(handle, method, payload):
-    """
-    Call a method of the flux-accounting service and return its result,
-    decoded from JSON.
-    """
-    payload = {"format": "", "json": True, **payload}
-    result = handle.rpc(f"accounting.{method}", payload).get()[method]
-    return json.loads(result)
-
-
 def accounting_query(handle, method, payload):
     """
     Call a read method of the flux-accounting service and return its rows as
@@ -199,22 +188,23 @@ def construct_priority_calculation(job, priority_weights, queues, banks):
 #                   Subcommand Functions                      #
 #                                                             #
 ###############################################################
-def view_factor(conn, factor, json_fmt=False, format_string=""):
+def view_factor(conn, factor):
     """
     View the integer weight for a particular priority factor in the plugin.
 
     Args:
         conn: the SQLite Connection object.
         factor: the name of the priority factor.
+
+    Returns:
+        the factor as {"columns": [...], "rows": [...]}.
     """
     cur = conn.cursor()
     cur.execute("SELECT * FROM priority_factor_weight_table WHERE factor=?", (factor,))
-    formatter = fmt.PriorityFactorFormatter.from_cursor(cur, factor)
-    if format_string != "":
-        return formatter.as_format_string(format_string)
-    if json_fmt:
-        return formatter.as_json()
-    return formatter.as_table()
+    result = sql.query_result(cur)
+    if not result["rows"]:
+        raise ValueError(f"factor {factor} not found in priority_factor_weight_table")
+    return result
 
 
 def edit_factor(conn, factor, weight):
@@ -244,17 +234,16 @@ def edit_factor(conn, factor, weight):
     return 0
 
 
-def list_factors(conn, cols=None, json_fmt=False, format_string=""):
+def list_factors(conn, cols=None):
     """
     List all factors in priority_factor_weight_table.
 
     Args:
         cols: a list of columns from the table to include in the output. By default, all
             columns are included.
-        json_fmt: output data in JSON format. By default, the format of any returned data
-            returned data is in a table format.
-        format_string: a format string defining how each row should be formatted. Column
-            names should be used as placeholders.
+
+    Returns:
+        the factors as {"columns": [...], "rows": [...]}.
     """
     # use all column names if none are passed in
     cols = cols or schema.PRIORITY_FACTOR_WEIGHTS_TABLE
@@ -266,13 +255,7 @@ def list_factors(conn, cols=None, json_fmt=False, format_string=""):
     select_stmt = f"SELECT {', '.join(cols)} FROM priority_factor_weight_table"
     cur.execute(select_stmt)
 
-    # initialize AccountingFormatter object
-    formatter = fmt.AccountingFormatter.from_cursor(cur)
-    if format_string != "":
-        return formatter.as_format_string(format_string)
-    if json_fmt:
-        return formatter.as_json()
-    return formatter.as_table()
+    return sql.query_result(cur)
 
 
 def reset_factors(conn):
@@ -359,7 +342,7 @@ def client_job_priorities(handle, username, bank=None, queue=None, **kwargs):
     queues = fetch_queues(handle, queue)
     priority_weights = {
         row["factor"]: row["weight"]
-        for row in accounting_rpc(handle, "list_factors", {})
+        for row in accounting_query(handle, "list_factors", {})
     }
     return job_priorities(
         handle, username, banks, queues, priority_weights, bank, queue, **kwargs
