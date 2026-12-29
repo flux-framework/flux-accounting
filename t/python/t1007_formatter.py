@@ -9,6 +9,7 @@
 #
 # SPDX-License-Identifier: LGPL-3.0
 ###############################################################
+import json
 import unittest
 import os
 import sqlite3
@@ -19,6 +20,13 @@ from fluxacct.database import schema
 from fluxacct.database import sql
 from fluxacct.entities import banks as b
 from fluxacct.formatting import formatters as fmt
+from fluxacct.util import INTEGER_MAX
+
+# rows as returned by the flux-accounting service
+RESULT = {
+    "columns": ["username", "active", "max_nodes"],
+    "rows": [["u1", 1, INTEGER_MAX], ["u2", 0, 5]],
+}
 
 
 class TestAccountingCLI(unittest.TestCase):
@@ -129,6 +137,72 @@ class TestAccountingCLI(unittest.TestCase):
         column_names = [description[0] for description in cur.description]
 
         sql.validate_columns(column_names, schema.ASSOCIATION_TABLE)
+
+    # query_result() returns the columns and rows of a query as plain lists
+    def test_query_result(self):
+        cur.execute("SELECT bank, shares FROM bank_table WHERE bank='A'")
+        self.assertEqual(
+            sql.query_result(cur), {"columns": ["bank", "shares"], "rows": [["A", 1]]}
+        )
+
+    # the default table maps "active" to true/false and INTEGER_MAX to
+    # "unlimited"
+    def test_render_rows_table(self):
+        expected = (
+            "username | active | max_nodes\n"
+            "---------+--------+----------\n"
+            "u1       | true   | unlimited\n"
+            "u2       | false  | 5        "
+        )
+        self.assertEqual(fmt.render_rows(RESULT), expected)
+
+    # JSON maps INTEGER_MAX to "unlimited" but leaves "active" alone
+    def test_render_rows_json(self):
+        self.assertEqual(
+            json.loads(fmt.render_rows(RESULT, json_fmt=True)),
+            [
+                {"username": "u1", "active": 1, "max_nodes": "unlimited"},
+                {"username": "u2", "active": 0, "max_nodes": 5},
+            ],
+        )
+
+    # a format string takes precedence and uses the raw values
+    def test_render_rows_format_string(self):
+        self.assertEqual(
+            fmt.render_rows(
+                RESULT, json_fmt=True, format_string="{username}|{max_nodes}"
+            ),
+            f"username|max_nodes\nu1|{INTEGER_MAX}\nu2|5",
+        )
+
+    def test_render_rows_format_string_bad_column(self):
+        with self.assertRaisesRegex(ValueError, "Invalid column name"):
+            fmt.render_rows(RESULT, format_string="{foo}")
+
+    # an empty list prints only the header
+    def test_render_rows_empty(self):
+        empty = {"columns": ["queue", "priority"], "rows": []}
+        self.assertEqual(fmt.render_rows(empty), "queue | priority\n------+---------\n")
+        self.assertEqual(fmt.render_rows(empty, json_fmt=True), "[]")
+        self.assertEqual(fmt.render_rows(empty, format_string="{queue}"), "queue")
+
+    # view-* commands print JSON by default and a table with --parsable
+    def test_render_view_rows(self):
+        self.assertEqual(
+            fmt.render_view_rows(RESULT), fmt.render_rows(RESULT, json_fmt=True)
+        )
+        self.assertEqual(
+            fmt.render_view_rows(RESULT, parsable=True), fmt.render_rows(RESULT)
+        )
+
+    # --list-banks prints one bank per line unless a format string is passed
+    def test_render_view_user_list_banks(self):
+        result = {**RESULT, "banks": ["A", "B"]}
+        self.assertEqual(fmt.render_view_user(result, list_banks=True), "A\nB\n")
+        self.assertEqual(
+            fmt.render_view_user(result, list_banks=True, format_string="{username}"),
+            "username\nu1\nu2",
+        )
 
     # remove database and log file
     @classmethod
