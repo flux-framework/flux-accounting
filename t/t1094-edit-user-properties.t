@@ -140,7 +140,7 @@ test_expect_success 'deleting an unknown queue should fail' '
 test_expect_success '--add-queue and --delete-queue raise error when same queue is passed' '
 	test_must_fail flux account edit-user user1 \
 		--add-queue=queue_2 --delete-queue=queue_2 > double_queue.out 2>&1 &&
-	grep "cannot pass queue to both --add-queue and --delete-queue" double_queue.out
+	grep "cannot pass same queue to both --add-queue and --delete-queue" double_queue.out
 '
 
 test_expect_success 'shut down flux-accounting service' '
