@@ -16,7 +16,6 @@ from flux.constants import FLUX_USERID_UNKNOWN
 from fluxacct.database import info
 from fluxacct.database import schema
 from fluxacct.database import sql
-from fluxacct.formatting import formatters as fmt
 from fluxacct import util
 from fluxacct.util import with_cursor, INTEGER_MAX
 
@@ -246,16 +245,12 @@ def modify_queues(
 #                                                             #
 ###############################################################
 @with_cursor
-def view_user(
-    conn,
-    cur,
-    user,
-    parsable=False,
-    cols=None,
-    list_banks=False,
-    format_string="",
-    job_usage=False,
-):
+def view_user(conn, cur, user, cols=None, list_banks=False, job_usage=False):
+    """
+    Return the rows of an association, or of its job usage breakdown if
+    job_usage is set, as {"columns": [...], "rows": [...]}. If list_banks is
+    set, also return all of the user's banks under "banks".
+    """
     if job_usage and cols:
         # job_usage is setting a flag to fetch user data from another table different
         # from association_table, so raise an Exception
@@ -274,7 +269,9 @@ def view_user(
         cur.execute(
             "SELECT * FROM job_usage_per_association_table WHERE username=?", (user,)
         )
-        formatter = fmt.AccountingFormatter(cur)
+        result = sql.query_result(cur)
+        if not result["rows"]:
+            raise ValueError("no results found in query")
     else:
         sql.validate_columns(cols, schema.ASSOCIATION_TABLE)
         # construct SELECT statement
@@ -282,19 +279,17 @@ def view_user(
             f"SELECT {', '.join(cols)} FROM association_table WHERE username=?"
         )
         cur.execute(select_stmt, (user,))
-        # initialize AssociationFormatter object
-        formatter = fmt.AssociationFormatter(cur, user)
-    if format_string != "":
-        return formatter.as_format_string(format_string)
+        result = sql.query_result(cur)
+        if not result["rows"]:
+            raise ValueError(f"user {user} not found in association_table")
     if list_banks:
-        return formatter.list_banks()
-    if parsable:
-        return formatter.as_table()
-    return formatter.as_json()
+        cur.execute("SELECT bank FROM association_table WHERE username=?", (user,))
+        result["banks"] = [row["bank"] for row in cur.fetchall()]
+    return result
 
 
 @with_cursor
-def list_users(conn, cur, cols=None, json_fmt=False, format_string="", **kwargs):
+def list_users(conn, cur, cols=None, **kwargs):
     """
     List all associations in the association_table in the flux-accounting DB. If
     filters are passed in, limit the associations returned to the ones which fit
@@ -304,9 +299,10 @@ def list_users(conn, cur, cols=None, json_fmt=False, format_string="", **kwargs)
         conn: a SQLite connection object
         cols: a list of columns from the table to include in the output. By default, all
             columns are included.
-        format_string: a format string defining how each row should be formatted. Column
-            names should be used as placeholders.
         **kwargs: a list of optional constraints to filter the association_table by.
+
+    Returns:
+        the associations as {"columns": [...], "rows": [...]}.
     """
     # use all column names if none are passed in
     cols = cols or schema.ASSOCIATION_TABLE
@@ -359,13 +355,7 @@ def list_users(conn, cur, cols=None, json_fmt=False, format_string="", **kwargs)
 
     cur.execute(select_stmt, tuple(params))
 
-    # initialize AccountingFormatter object
-    formatter = fmt.AccountingFormatter(cur)
-    if format_string != "":
-        return formatter.as_format_string(format_string)
-    if json_fmt:
-        return formatter.as_json()
-    return formatter.as_table()
+    return sql.query_result(cur)
 
 
 @with_cursor

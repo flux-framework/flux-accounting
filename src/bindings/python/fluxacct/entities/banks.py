@@ -319,7 +319,9 @@ def view_bank(
     cur.execute(select_stmt, (bank,))
 
     # initialize BankFormatter object
-    formatter = fmt.BankFormatter(cur, bank)
+    formatter = fmt.BankFormatter.from_cursor(
+        cur, error_msg=f"bank {bank} not found in bank_table"
+    )
 
     if format_string != "":
         return formatter.as_format_string(format_string)
@@ -451,14 +453,7 @@ def edit_bank(
 
 
 @with_cursor
-def list_banks(
-    conn,
-    cur,
-    inactive=False,
-    cols=None,
-    json_fmt=False,
-    format_string="",
-):
+def list_banks(conn, cur, inactive=False, cols=None):
     """
     List all banks in bank_table.
 
@@ -467,10 +462,9 @@ def list_banks(
             active will be included in the output.
         cols: a list of columns from the table to include in the output. By default, all
             columns are included.
-        table: output data in bank_table in table format. By default, the format of any
-            returned data is in JSON.
-        format_string: a format string defining how each row should be formatted. Column
-            names should be used as placeholders.
+
+    Returns:
+        the banks as {"columns": [...], "rows": [...]}.
     """
     # use all column names if none are passed in
     cols = cols or schema.BANK_TABLE
@@ -482,13 +476,7 @@ def list_banks(
         select_stmt += " WHERE active=1"
     cur.execute(select_stmt)
 
-    # initialize AccountingFormatter object
-    formatter = fmt.AccountingFormatter(cur)
-    if format_string != "":
-        return formatter.as_format_string(format_string)
-    if json_fmt:
-        return formatter.as_json()
-    return formatter.as_table()
+    return sql.query_result(cur)
 
 
 @with_cursor

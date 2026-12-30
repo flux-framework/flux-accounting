@@ -13,22 +13,19 @@ import sqlite3
 
 from fluxacct.database import schema
 from fluxacct.database import sql
-from fluxacct.formatting import formatters as fmt
 from fluxacct.util import with_cursor, INTEGER_MAX
 
 
 @with_cursor
-def view_queue(conn, cur, queue, parsable=False, format_string=""):
+def view_queue(conn, cur, queue):
+    """Return the row of a queue as {"columns": [...], "rows": [...]}."""
     # get the information pertaining to a queue in the DB
     cur.execute("SELECT * FROM queue_table where queue=?", (queue,))
 
-    formatter = fmt.QueueFormatter(cur, queue)
-
-    if format_string != "":
-        return formatter.as_format_string(format_string)
-    if parsable:
-        return formatter.as_table()
-    return formatter.as_json()
+    result = sql.query_result(cur)
+    if not result["rows"]:
+        raise ValueError(f"queue {queue} not found in queue_table")
+    return result
 
 
 @with_cursor
@@ -163,17 +160,16 @@ def edit_queue(
 
 
 @with_cursor
-def list_queues(conn, cur, cols=None, json_fmt=False, format_string=""):
+def list_queues(conn, cur, cols=None):
     """
     List all queues in queue_table.
 
     Args:
         cols: a list of columns from the table to include in the output. By default, all
             columns are included.
-        table: output data in bank_table in table format. By default, the format of any
-            returned data is in JSON.
-        format_string: a format string defining how each row should be formatted. Column
-            names should be used as placeholders.
+
+    Returns:
+        the queues as {"columns": [...], "rows": [...]}.
     """
     # use all column names if none are passed in
     cols = cols or schema.QUEUE_TABLE
@@ -183,10 +179,4 @@ def list_queues(conn, cur, cols=None, json_fmt=False, format_string=""):
     select_stmt = f"SELECT {', '.join(cols)} FROM queue_table"
     cur.execute(select_stmt)
 
-    # initialize AccountingFormatter object
-    formatter = fmt.AccountingFormatter(cur)
-    if format_string != "":
-        return formatter.as_format_string(format_string)
-    if json_fmt:
-        return formatter.as_json()
-    return formatter.as_table()
+    return sql.query_result(cur)

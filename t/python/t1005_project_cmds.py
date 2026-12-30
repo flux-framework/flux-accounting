@@ -123,6 +123,14 @@ class TestAccountingCLI(unittest.TestCase):
         with self.assertRaises(ValueError):
             p.view_project(acct_conn, "foo")
 
+    # view_project and list_projects return the project's row as data
+    def test_08_view_and_list_project(self):
+        expected = {"columns": ["project"], "rows": [["*"], ["project_1"]]}
+        self.assertEqual(p.list_projects(acct_conn, cols=["project"]), expected)
+        result = p.view_project(acct_conn, "project_1")
+        self.assertEqual(result["columns"], ["project_id", "project", "usage"])
+        self.assertEqual(result["rows"][0][1], "project_1")
+
     # reset the lists of projects for an association
     def test_09_reset_projects_for_association(self):
         u.edit_user(acct_conn, username="user5002", projects=-1)
