@@ -49,13 +49,13 @@ test_expect_success 'add a bank and a user' '
 '
 
 test_expect_success 'a lone surrogate in format returns an error' '
-	expect_error "list-banks:" \
-		$RAW_RPC accounting.list_banks "{\"format\":\"{\\ud800}\"}"
+	expect_error "view-bank:" \
+		$RAW_RPC accounting.view_bank "{\"bank\":\"A\",\"format\":\"{\\ud800}\"}"
 '
 
 test_expect_success 'a lone surrogate in fields returns an error' '
 	expect_error "invalid fields" \
-		$RAW_RPC accounting.list_users "{\"fields\":\"\\ud800\"}"
+		$RAW_RPC accounting.list_users "{\"fields\":[\"\\ud800\"]}"
 '
 
 test_expect_success 'a lone surrogate in a key returns an error' '
@@ -65,39 +65,39 @@ test_expect_success 'a lone surrogate in a key returns an error' '
 
 test_expect_success 'a huge field width in format is rejected' '
 	expect_error "may not exceed 256" \
-		flux account list-users -o "{username:>3000000000}"
+		flux account view-bank A -o "{bank:>3000000000}"
 '
 
 test_expect_success 'a huge precision in format is rejected' '
 	expect_error "may not exceed 256" \
-		flux account list-banks -o "{job_usage:.3000000000f}"
+		flux account view-bank A -o "{job_usage:.3000000000f}"
 '
 
 test_expect_success 'a huge width in a format spec flux cannot parse is rejected' '
 	expect_error "may not exceed 256" \
-		flux account list-banks -o "{job_usage:>3000000000.2_f}"
+		flux account view-bank A -o "{job_usage:>3000000000.2_f}"
 '
 
 test_expect_success 'many wide fields in format are rejected' '
-	fmt=$(printf "{username:256}%.0s" 1 2 3 4 5) &&
+	fmt=$(printf "{bank:256}%.0s" 1 2 3 4 5) &&
 	expect_error "may not add up to more than 1024" \
-		flux account list-users -o "$fmt"
+		flux account view-bank A -o "$fmt"
 '
 
 test_expect_success 'a very long format is rejected' '
-	fmt=$(printf "{username}%.0s" $(seq 200)) &&
+	fmt=$(printf "{bank}%.0s" $(seq 200)) &&
 	expect_error "format may not exceed 1024 characters" \
-		flux account list-users -o "$fmt"
+		flux account view-bank A -o "$fmt"
 '
 
 test_expect_success 'a nested replacement field in format is rejected' '
 	expect_error "nested replacement fields are not allowed" \
-		flux account list-users -o "{username:>{userid}}"
+		flux account view-bank A -o "{bank:>{bank_id}}"
 '
 
 test_expect_success 'a reasonable field width in format still works' '
-	as_guest flux account list-users -o "{username:>20}" >width.out &&
-	grep "user1" width.out
+	as_guest flux account view-bank A -o "{bank:>20}" >width.out &&
+	grep "^ \{19\}A$" width.out
 '
 
 test_expect_success 'a payload that is not JSON returns an error' '

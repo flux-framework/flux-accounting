@@ -18,20 +18,35 @@ import fluxacct.util as u
 
 
 class AccountingFormatter:
-    def __init__(self, cursor, error_msg="no results found in query"):
+    def __init__(self, column_names, rows):
         """
-        Initialize an AccountingFormatter object with a SQLite cursor.
+        Initialize an AccountingFormatter object with the results of a query.
 
         Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
+            column_names: the names of the columns.
+            rows: the rows of data, each a sequence of values in column order.
         """
-        self.cursor = cursor
-        self.column_names = [description[0] for description in cursor.description]
-        self.rows = self.cursor.fetchall()
+        self.column_names = list(column_names)
+        self.rows = rows
+        self.cursor = None
 
-        if not self.rows:
+    @classmethod
+    def from_cursor(cls, cursor, error_msg="no results found in query"):
+        """
+        Initialize a formatter with the results of a query in a SQLite cursor.
+        Temporary, until every command gets its data from the service.
+
+        Raises:
+            ValueError: the query did not fetch any results.
+        """
+        formatter = cls(
+            [description[0] for description in cursor.description], cursor.fetchall()
+        )
+        if not formatter.rows:
             # the SQL query didn't fetch any results; raise an Exception
             raise ValueError(error_msg)
+        formatter.cursor = cursor
+        return formatter
 
     def _transform_row(self, row):
         """Transform display values in a row before formatting."""
@@ -99,8 +114,7 @@ class AccountingFormatter:
         Returns:
             json_string: the data from the query formatted as a JSON string.
         """
-        # fetch column names
-        col_names = [description[0] for description in self.cursor.description]
+        col_names = self.column_names
 
         # create a list of dictionaries, one for each row
         table_data = [
@@ -147,18 +161,6 @@ class BankFormatter(AccountingFormatter):
     Subclass of AccountingFormatter that includes additional methods for printing
     out banks/sub-banks in a hierarchical format and lists of users under banks.
     """
-
-    def __init__(self, cursor, bank_name):
-        """
-        Initialize a BankFormatter object with a SQLite cursor.
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            bank_name: the name of the bank.
-        """
-        self.bank_name = bank_name
-        super().__init__(
-            cursor, error_msg=f"bank {self.bank_name} not found in bank_table"
-        )
 
     def _iterate_hierarchy(
         self, bank, fmt_bank, fmt_user, indent="", concise=False, active=False
@@ -327,46 +329,11 @@ class BankFormatter(AccountingFormatter):
                 (bank,),
             )
 
-            formatter = AccountingFormatter(self.cursor)
+            formatter = AccountingFormatter.from_cursor(self.cursor)
             info += "\n\n" + formatter.as_table()
             return info
         except ValueError:
             return info + f"\n\nno users under {bank}"
-
-
-class AssociationFormatter(AccountingFormatter):
-    """
-    Subclass of AccountingFormatter, specific to associations in the flux-accounting
-    database.
-    """
-
-    def __init__(self, cursor, username):
-        """
-        Initialize an AssociationFormatter object with a SQLite cursor.
-
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            username: the username of the association.
-        """
-        self.username = username
-        super().__init__(
-            cursor, error_msg=f"user {self.username} not found in association_table"
-        )
-
-    def list_banks(self):
-        """
-        Return all of the banks that the user belongs to with each bank
-        on its own line.
-        """
-        self.cursor.execute(
-            "SELECT bank FROM association_table WHERE username=?", (self.username,)
-        )
-        result = self.cursor.fetchall()
-        banks = ""
-        for bank in result:
-            banks += f"{str(bank['bank'])}\n"
-
-        return banks
 
 
 class JobsFormatter(flux.util.OutputFormat):
@@ -451,82 +418,36 @@ class JobsFormatter(flux.util.OutputFormat):
         return output_str
 
 
-class QueueFormatter(AccountingFormatter):
+# helper functions for displaying the rows returned by the flux-accounting
+# service; each takes a result {"columns": [...], "rows": [...]}
+def render_rows(result, json_fmt=False, format_string=""):
+    """Format the rows of a list-* command: format string > JSON > table."""
+    formatter = AccountingFormatter(result["columns"], result["rows"])
+    if format_string:
+        return formatter.as_format_string(format_string)
+    if json_fmt:
+        return formatter.as_json()
+    return formatter.as_table()
+
+
+def render_view_rows(result, parsable=False, format_string=""):
+    """Format the rows of a view-* command: format string > table > JSON."""
+    formatter = AccountingFormatter(result["columns"], result["rows"])
+    if format_string:
+        return formatter.as_format_string(format_string)
+    if parsable:
+        return formatter.as_table()
+    return formatter.as_json()
+
+
+def render_view_user(result, parsable=False, list_banks=False, format_string=""):
     """
-    Subclass of AccountingFormatter that includes a custom error message in the
-    case where a queue does not exist in the queue_table.
+    Format the result of view-user, which has a "banks" list of all of the
+    user's banks when list_banks is set.
     """
-
-    def __init__(self, cursor, queue_name):
-        """
-        Initialize a QueueFormatter object with a SQLite cursor.
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            queue_name: the name of the queue.
-        """
-        self.queue_name = queue_name
-        super().__init__(
-            cursor, error_msg=f"queue {self.queue_name} not found in queue_table"
-        )
-
-
-class ProjectFormatter(AccountingFormatter):
-    """
-    Subclass of AccountingFormatter that includes a custom error message in the
-    case where a project does not exist in the project_table.
-    """
-
-    def __init__(self, cursor, project_name):
-        """
-        Initialize a ProjectFormatter object with a SQLite cursor.
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            project: the name of the project.
-        """
-        self.project_name = project_name
-        super().__init__(
-            cursor, error_msg=f"project {self.project_name} not found in project_table"
-        )
-
-
-class PriorityFactorFormatter(AccountingFormatter):
-    """
-    Subclass of AccountingFormatter that includes a custom error message in the
-    case where a factor does not exist in the priority_factor_weight_table.
-    """
-
-    def __init__(self, cursor, factor):
-        """
-        Initialize a PriorityFactorFormatter object with a SQLite cursor.
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            factor: the name of the priority factor.
-        """
-        self.factor = factor
-        super().__init__(
-            cursor,
-            error_msg=f"factor {self.factor} not found in priority_factor_weight_table",
-        )
-
-
-class KeyValueFormatter(AccountingFormatter):
-    """
-    Subclass of AccountingFormatter that includes a custom error message in the
-    case where a key-value pair does not exist in config_table.
-    """
-
-    def __init__(self, cursor, key):
-        """
-        Initialize a KeyValueFormatter object with a SQLite cursor.
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            key: the key of the key-value pair.
-        """
-        self.key = key
-        super().__init__(
-            cursor,
-            error_msg=f"key {self.key} not found in config_table",
-        )
+    if list_banks and not format_string:
+        return "".join(f"{bank}\n" for bank in result["banks"])
+    return render_view_rows(result, parsable, format_string)
 
 
 # general helper functions for displaying rows in the bank-info command

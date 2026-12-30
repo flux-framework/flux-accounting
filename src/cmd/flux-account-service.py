@@ -147,6 +147,22 @@ def check_payload(msg):
         check_format_string(payload["format"])
 
 
+def get_fields(payload):
+    """
+    Return the list of fields requested in payload, or None to select every
+    column.
+
+    Raises:
+        ValueError: fields is not a list of strings.
+    """
+    fields = payload.get("fields")
+    if not fields:
+        return None
+    if not isinstance(fields, list) or not all(isinstance(f, str) for f in fields):
+        raise ValueError("fields must be a list of strings")
+    return fields
+
+
 def respond_error(handle, msg, errstr):
     """
     Respond to msg with an error. Never raise, since an exception raised out
@@ -285,15 +301,9 @@ class AccountingService:
         val = u.view_user(
             self.conn,
             msg.payload["username"],
-            msg.payload.get("parsable"),
-            (
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            msg.payload.get("list_banks"),
-            msg.payload.get("format"),
-            msg.payload.get("job_usage"),
+            cols=get_fields(msg.payload),
+            list_banks=msg.payload.get("list_banks"),
+            job_usage=msg.payload.get("job_usage"),
         )
 
         payload = {"view_user": val}
@@ -304,13 +314,7 @@ class AccountingService:
     def list_users(self, handle, watcher, msg, arg):
         val = u.list_users(
             self.conn,
-            cols=(
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            json_fmt=msg.payload.get("json"),
-            format_string=msg.payload.get("format"),
+            cols=get_fields(msg.payload),
             active=msg.payload.get("active"),
             bank=msg.payload.get("bank"),
             shares=msg.payload.get("shares"),
@@ -445,15 +449,7 @@ class AccountingService:
 
     def list_banks(self, handle, watcher, msg, arg):
         val = b.list_banks(
-            self.conn,
-            msg.payload.get("inactive"),
-            (
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            msg.payload.get("json"),
-            msg.payload.get("format"),
+            self.conn, msg.payload.get("inactive"), get_fields(msg.payload)
         )
 
         payload = {"list_banks": val}
@@ -497,12 +493,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def view_queue(self, handle, watcher, msg, arg):
-        val = qu.view_queue(
-            self.conn,
-            msg.payload["queue"],
-            msg.payload.get("parsable"),
-            msg.payload.get("format"),
-        )
+        val = qu.view_queue(self.conn, msg.payload["queue"])
 
         payload = {"view_queue": val}
 
@@ -540,12 +531,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def view_project(self, handle, watcher, msg, arg):
-        val = p.view_project(
-            self.conn,
-            msg.payload["project"],
-            msg.payload.get("parsable"),
-            msg.payload.get("format"),
-        )
+        val = p.view_project(self.conn, msg.payload["project"])
 
         payload = {"view_project": val}
 
@@ -559,16 +545,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def list_projects(self, handle, watcher, msg, arg):
-        val = p.list_projects(
-            self.conn,
-            (
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            msg.payload.get("json"),
-            msg.payload.get("format"),
-        )
+        val = p.list_projects(self.conn, get_fields(msg.payload))
 
         payload = {"list_projects": val}
 
@@ -604,28 +581,14 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def list_queues(self, handle, watcher, msg, arg):
-        val = qu.list_queues(
-            self.conn,
-            (
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            msg.payload.get("json"),
-            msg.payload.get("format"),
-        )
+        val = qu.list_queues(self.conn, get_fields(msg.payload))
 
         payload = {"list_queues": val}
 
         handle.respond(msg, payload)
 
     def view_factor(self, handle, watcher, msg, arg):
-        val = prio.view_factor(
-            conn=self.conn,
-            factor=msg.payload["factor"],
-            json_fmt=msg.payload.get("json"),
-            format_string=msg.payload.get("format"),
-        )
+        val = prio.view_factor(conn=self.conn, factor=msg.payload["factor"])
 
         payload = {"view_factor": val}
 
@@ -643,14 +606,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def list_factors(self, handle, watcher, msg, arg):
-        val = prio.list_factors(
-            conn=self.conn,
-            cols=(
-                msg.payload["fields"].split(",") if msg.payload.get("fields") else None
-            ),
-            json_fmt=msg.payload.get("json"),
-            format_string=msg.payload.get("format"),
-        )
+        val = prio.list_factors(conn=self.conn, cols=get_fields(msg.payload))
 
         payload = {"list_factors": val}
 
@@ -748,12 +704,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def view_config(self, handle, watcher, msg, arg):
-        val = d.view_config(
-            conn=self.conn,
-            key=msg.payload["key"],
-            json_fmt=msg.payload.get("json"),
-            format_string=msg.payload.get("format"),
-        )
+        val = d.view_config(conn=self.conn, key=msg.payload["key"])
 
         payload = {"view_config": val}
 
@@ -776,14 +727,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def list_configs(self, handle, watcher, msg, arg):
-        val = d.list_configs(
-            conn=self.conn,
-            cols=(
-                msg.payload["fields"].split(",") if msg.payload.get("fields") else None
-            ),
-            json_fmt=msg.payload.get("json"),
-            format_string=msg.payload.get("format"),
-        )
+        val = d.list_configs(conn=self.conn, cols=get_fields(msg.payload))
 
         payload = {"list_configs": val}
 

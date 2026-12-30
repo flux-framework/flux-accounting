@@ -96,6 +96,22 @@ class TestAccountingCLI(unittest.TestCase):
         with self.assertRaises(ValueError):
             q.view_queue(acct_conn, "foo")
 
+    # an empty queue_table is not an error for list_queues
+    def test_09_list_queues_empty(self):
+        self.assertEqual(
+            q.list_queues(acct_conn, cols=["queue", "priority"]),
+            {"columns": ["queue", "priority"], "rows": []},
+        )
+
+    # view_queue and list_queues return the queue's row as data
+    def test_10_view_and_list_queue(self):
+        q.add_queue(acct_conn, queue="queue_2", priority=5)
+        expected = {"columns": ["queue", "priority"], "rows": [["queue_2", 5]]}
+        self.assertEqual(q.list_queues(acct_conn, cols=["queue", "priority"]), expected)
+        result = q.view_queue(acct_conn, "queue_2")
+        self.assertEqual(result["columns"][:2], expected["columns"])
+        self.assertEqual(result["rows"][0][:2], expected["rows"][0])
+
     # remove database and log file
     @classmethod
     def tearDownClass(self):

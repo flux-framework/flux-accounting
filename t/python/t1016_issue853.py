@@ -20,6 +20,7 @@ from unittest import mock
 
 from fluxacct.database import create as c
 from fluxacct.entities import associations as u
+from fluxacct.formatting import formatters as fmt
 from fluxacct.entities import banks as b
 from fluxacct.jobs import records as j
 from fluxacct.jobs import usage as jobs
@@ -76,7 +77,9 @@ class TestAccountingCLI(unittest.TestCase):
     @mock.patch("time.time", mock.MagicMock(return_value=0))
     def test_01_call_update_usage(self):
         jobs.update_job_usage(conn)
-        result = u.view_user(conn, user="user1", format_string="{job_usage}")
+        result = fmt.render_view_rows(
+            u.view_user(conn, user="user1"), format_string="{job_usage}"
+        )
         self.assertIn("1000", result)
 
     # Insert a new job with a t_run *earlier* than the first job but with a t_inactive
@@ -90,7 +93,9 @@ class TestAccountingCLI(unittest.TestCase):
     # the second job has a total usage of 4000.
     @mock.patch("time.time", mock.MagicMock(return_value=0))
     def test_04_call_update_usage_again(self):
-        result = u.view_user(conn, user="user1", format_string="{job_usage}")
+        result = fmt.render_view_rows(
+            u.view_user(conn, user="user1"), format_string="{job_usage}"
+        )
         self.assertIn("5000", result)
 
     # remove database and log file

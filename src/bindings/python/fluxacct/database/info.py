@@ -19,7 +19,6 @@ import time
 from fluxacct.database import schema
 from fluxacct.util import with_cursor
 from fluxacct.database import sql
-from fluxacct.formatting import formatters as fmt
 from fluxacct.jobs.calculators.base import calc_bank_usage_tree
 from fluxacct.jobs.calculators.continuous import ContinuousDecayCalculator
 from fluxacct.jobs.calculators.periodic import PeriodicUsageCalculator
@@ -726,23 +725,22 @@ def delete_config(conn, cursor, key):
 
 
 @with_cursor
-def view_config(conn, cursor, key, json_fmt=False, format_string=""):
+def view_config(conn, cursor, key):
     """
-    View a key-value pair from config_table.
+    View a key-value pair from config_table, as {"columns": [...], "rows": [...]}.
     """
     cursor.execute("SELECT * FROM config_table WHERE key=?", (key,))
-    formatter = fmt.KeyValueFormatter(cursor, key)
-    if format_string != "":
-        return formatter.as_format_string(format_string)
-    if json_fmt:
-        return formatter.as_json()
-    return formatter.as_table()
+    result = sql.query_result(cursor)
+    if not result["rows"]:
+        raise ValueError(f"key {key} not found in config_table")
+    return result
 
 
 @with_cursor
-def list_configs(conn, cursor, cols=None, json_fmt=False, format_string=""):
+def list_configs(conn, cursor, cols=None):
     """
-    List all of the key-value pairs in config_table.
+    List all of the key-value pairs in config_table, as
+    {"columns": [...], "rows": [...]}.
     """
     # use all column names if none are passed in
     cols = cols or schema.CONFIG_TABLE
@@ -752,10 +750,4 @@ def list_configs(conn, cursor, cols=None, json_fmt=False, format_string=""):
     select_stmt = f"SELECT {', '.join(cols)} FROM config_table"
     cursor.execute(select_stmt)
 
-    # initialize AccountingFormatter object
-    formatter = fmt.AccountingFormatter(cursor)
-    if format_string != "":
-        return formatter.as_format_string(format_string)
-    if json_fmt:
-        return formatter.as_json()
-    return formatter.as_table()
+    return sql.query_result(cursor)

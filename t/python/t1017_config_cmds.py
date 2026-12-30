@@ -16,6 +16,7 @@ import time
 
 from fluxacct.database import create as c
 from fluxacct.database import info as d
+from fluxacct.formatting import formatters as fmt
 
 
 class TestAccountingCLI(unittest.TestCase):
@@ -151,31 +152,34 @@ class TestAccountingCLI(unittest.TestCase):
 
     # view information about a key-value pair
     def test_18_view_config(self):
-        test = d.view_config(conn, key="priority_usage_reset_period")
+        test = fmt.render_rows(d.view_config(conn, key="priority_usage_reset_period"))
         self.assertIn("priority_usage_reset_period", test)
         self.assertIn("86400.0", test)
 
     # view information about a key-value pair in JSON format
     def test_19_view_config_json(self):
-        test = d.view_config(conn, key="priority_usage_reset_period", json_fmt=True)
+        test = fmt.render_rows(
+            d.view_config(conn, key="priority_usage_reset_period"), json_fmt=True
+        )
         self.assertIn('"key": "priority_usage_reset_period"', test)
         self.assertIn('"value": "86400.0"', test)
 
     def test_20_view_config_format_string(self):
-        test = d.view_config(
-            conn, key="priority_usage_reset_period", format_string="{key}||{value}"
+        test = fmt.render_rows(
+            d.view_config(conn, key="priority_usage_reset_period"),
+            format_string="{key}||{value}",
         )
         self.assertIn("priority_usage_reset_period||86400.0", test)
 
     def test_21_list_configs(self):
-        test = d.list_configs(conn)
+        test = fmt.render_rows(d.list_configs(conn))
         self.assertIn("priority_usage_reset_period | 86400.0", test)
         self.assertIn("priority_decay_half_life    | 3600.0", test)
         self.assertIn("decay_factor                | 0.9", test)
         self.assertIn("decay_method                | periodic", test)
 
     def test_22_list_configs_json(self):
-        test = d.list_configs(conn, json_fmt=True)
+        test = fmt.render_rows(d.list_configs(conn), json_fmt=True)
         self.assertIn('"key": "priority_usage_reset_period"', test)
         self.assertIn('"value": "86400.0"', test)
         self.assertIn('"key": "priority_decay_half_life"', test)
@@ -186,7 +190,7 @@ class TestAccountingCLI(unittest.TestCase):
         self.assertIn('"value": "periodic"', test)
 
     def test_23_list_configs_format_string(self):
-        test = d.list_configs(conn, format_string="{key} -> {value}")
+        test = fmt.render_rows(d.list_configs(conn), format_string="{key} -> {value}")
         self.assertIn("priority_usage_reset_period -> 86400.0", test)
         self.assertIn("priority_decay_half_life -> 3600.0", test)
         self.assertIn("decay_factor -> 0.9", test)
