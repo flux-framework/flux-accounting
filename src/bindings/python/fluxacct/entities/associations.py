@@ -56,6 +56,24 @@ def validate_bank(cur, bank):
         raise ValueError(f"Bank {bank} does not exist in bank_table")
 
 
+def validate_edit_args(updates, add_queue, delete_queue):
+    """Reject an edit with no fields or conflicting queue arguments."""
+    if not updates and not add_queue and not delete_queue:
+        raise ValueError("no fields provided for update")
+
+    if updates.get("queues") is not None and (add_queue or delete_queue):
+        raise ValueError(
+            "cannot specify --queues with --add-queue or --delete-queue; "
+            "use either full replacement (--queues) or incremental operations "
+            "(--add-queue/--delete-queue)"
+        )
+
+    if add_queue and delete_queue and add_queue == delete_queue:
+        raise ValueError(
+            "cannot pass same queue to both --add-queue and --delete-queue"
+        )
+
+
 def set_default_project(projects):
     if projects != "*":
         project_list = projects.split(",")
@@ -577,26 +595,16 @@ def edit_user(conn, cur, username, bank=None, **kwargs):
         "max_sched_jobs",
     }
     updates = {
-        field: value for field, value in kwargs.items() if field in editable_fields
+        field: value
+        for field, value in kwargs.items()
+        if value is not None and field in editable_fields
     }
 
     add_queue = kwargs.get("add_queue")
     delete_queue = kwargs.get("delete_queue")
 
-    if not updates and not add_queue and not delete_queue:
-        # no editable fields were provided; raise an exception
-        raise ValueError("no fields provided for update")
+    validate_edit_args(updates, add_queue, delete_queue)
 
-    # validate that queues and add_queue/delete_queue are not used together
-    if updates.get("queues") is not None and (add_queue or delete_queue):
-        raise ValueError(
-            "cannot specify --queues with --add-queue or --delete-queue; "
-            "use either full replacement (--queues) or incremental operations "
-            "(--add-queue/--delete-queue)"
-        )
-
-    if add_queue and delete_queue and add_queue == delete_queue:
-        raise ValueError("cannot pass queue to both --add-queue and --delete-queue")
     with conn:
         if add_queue or delete_queue:
             modify_queues(conn, cur, username, bank, add_queue, delete_queue)
@@ -747,20 +755,7 @@ def edit_all_users(conn, cur, **kwargs):
     add_queue = kwargs.get("add_queue")
     delete_queue = kwargs.get("delete_queue")
 
-    if not updates and not add_queue and not delete_queue:
-        # no editable fields were provided; raise an exception
-        raise ValueError("no fields provided for update")
-
-    # validate that queues and add_queue/delete_queue are not used together
-    if updates.get("queues") is not None and (add_queue or delete_queue):
-        raise ValueError(
-            "cannot specify --queues with --add-queue or --delete-queue; "
-            "use either full replacement (--queues) or incremental operations "
-            "(--add-queue/--delete-queue)"
-        )
-
-    if add_queue and delete_queue and (add_queue == delete_queue):
-        raise ValueError("cannot pass queue to both --add-queue and --delete-queue")
+    validate_edit_args(updates, add_queue, delete_queue)
 
     with conn:
         if add_queue or delete_queue:

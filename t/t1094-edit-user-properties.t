@@ -26,6 +26,18 @@ test_expect_success 'add an association to the DB' '
 	flux account add-user --username=user1 --userid=5001 --bank=A
 '
 
+test_expect_success 'edit-user requires a field to update' '
+	test_must_fail flux account edit-user user1 > no_args.error 2>&1 &&
+	grep "no fields provided for update" no_args.error &&
+	test_must_fail flux account edit-user user1 --bank=A > bank_only.error 2>&1 &&
+	grep "no fields provided for update" bank_only.error
+'
+
+test_expect_success 'edit-all-users requires a field to update' '
+	test_must_fail flux account edit-all-users > no_args.error 2>&1 &&
+	grep "no fields provided for update" no_args.error
+'
+
 test_expect_success 'add queues to the DB' '
 	flux account add-queue queue_1 &&
 	flux account add-queue queue_2 &&
@@ -140,7 +152,7 @@ test_expect_success 'deleting an unknown queue should fail' '
 test_expect_success '--add-queue and --delete-queue raise error when same queue is passed' '
 	test_must_fail flux account edit-user user1 \
 		--add-queue=queue_2 --delete-queue=queue_2 > double_queue.out 2>&1 &&
-	grep "cannot pass queue to both --add-queue and --delete-queue" double_queue.out
+	grep "cannot pass same queue to both --add-queue and --delete-queue" double_queue.out
 '
 
 test_expect_success 'shut down flux-accounting service' '

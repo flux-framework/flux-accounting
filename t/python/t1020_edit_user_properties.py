@@ -127,7 +127,7 @@ class TestAccountingCLI(unittest.TestCase):
     def test_08_queue_passed_to_both_args(self):
         # a queue passed to both add_queue and delete_queue raises ValueError
         with self.assertRaisesRegex(
-            ValueError, "cannot pass queue to both --add-queue and --delete-queue"
+            ValueError, "cannot pass same queue to both --add-queue and --delete-queue"
         ):
             u.edit_user(
                 conn,
