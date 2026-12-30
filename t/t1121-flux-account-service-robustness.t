@@ -48,14 +48,9 @@ test_expect_success 'add a bank and a user' '
 	flux account add-user --username=user1 --bank=A
 '
 
-test_expect_success 'a lone surrogate in format returns an error' '
-	expect_error "list-banks:" \
-		$RAW_RPC accounting.list_banks "{\"format\":\"{\\ud800}\"}"
-'
-
 test_expect_success 'a lone surrogate in fields returns an error' '
 	expect_error "invalid fields" \
-		$RAW_RPC accounting.list_users "{\"fields\":\"\\ud800\"}"
+		$RAW_RPC accounting.list_users "{\"fields\":[\"\\ud800\"]}"
 '
 
 test_expect_success 'a lone surrogate in a key returns an error' '
@@ -63,41 +58,9 @@ test_expect_success 'a lone surrogate in a key returns an error' '
 		$RAW_RPC accounting.view_user "{\"\\ud800\":1}"
 '
 
-test_expect_success 'a huge field width in format is rejected' '
-	expect_error "may not exceed 256" \
-		flux account list-users -o "{username:>3000000000}"
-'
-
-test_expect_success 'a huge precision in format is rejected' '
-	expect_error "may not exceed 256" \
-		flux account list-banks -o "{job_usage:.3000000000f}"
-'
-
-test_expect_success 'a huge width in a format spec flux cannot parse is rejected' '
-	expect_error "may not exceed 256" \
-		flux account list-banks -o "{job_usage:>3000000000.2_f}"
-'
-
-test_expect_success 'many wide fields in format are rejected' '
-	fmt=$(printf "{username:256}%.0s" 1 2 3 4 5) &&
-	expect_error "may not add up to more than 1024" \
-		flux account list-users -o "$fmt"
-'
-
-test_expect_success 'a very long format is rejected' '
-	fmt=$(printf "{username}%.0s" $(seq 200)) &&
-	expect_error "format may not exceed 1024 characters" \
-		flux account list-users -o "$fmt"
-'
-
-test_expect_success 'a nested replacement field in format is rejected' '
-	expect_error "nested replacement fields are not allowed" \
-		flux account list-users -o "{username:>{userid}}"
-'
-
 test_expect_success 'a reasonable field width in format still works' '
-	as_guest flux account list-users -o "{username:>20}" >width.out &&
-	grep "user1" width.out
+	as_guest flux account view-bank A -o "{bank:>20}" >width.out &&
+	grep "^ \{19\}A$" width.out
 '
 
 test_expect_success 'a payload that is not JSON returns an error' '
@@ -110,9 +73,12 @@ test_expect_success 'a payload that is not a JSON object returns an error' '
 		$RAW_RPC accounting.list_banks "[1,2,3]"
 '
 
-test_expect_success 'a format that is not a string returns an error' '
-	expect_error "format must be a string" \
-		$RAW_RPC accounting.list_banks "{\"format\":[1]}"
+test_expect_success 'a format with a huge width is ignored by the service' '
+	as_guest $RAW_RPC accounting.list_banks \
+		"{\"format\":\"{bank:>3000000000}\"}" >huge_format.out &&
+	test_debug "cat huge_format.out" &&
+	grep "rows" huge_format.out &&
+	run_timeout 30 flux account list-banks >/dev/null
 '
 
 test_expect_success 'shut down flux-accounting service' '

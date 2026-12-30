@@ -27,6 +27,20 @@ def validate_columns(columns, valid_columns):
         raise ValueError(f"invalid fields: {', '.join(invalid_columns)}")
 
 
+def query_result(cur):
+    """
+    Return the results of the last query run by cur as a JSON-serializable
+    dictionary: {"columns": [names], "rows": [[values], ...]}.
+
+    Args:
+        cur: a SQLite Cursor object that has run a query.
+    """
+    return {
+        "columns": [description[0] for description in cur.description],
+        "rows": [list(row) for row in cur.fetchall()],
+    }
+
+
 def db_version(conn):
     """
     Return the DB schema version of the flux-accounting database.

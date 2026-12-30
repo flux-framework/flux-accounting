@@ -9,15 +9,13 @@
 #
 # SPDX-License-Identifier: LGPL-3.0
 ###############################################################
+import math
 import sqlite3
-import os
-import pwd
 
 from fluxacct.database import schema
 from fluxacct.database import sql
 from fluxacct.entities import associations as u
 from fluxacct.jobs.calculators.base import calc_bank_usage_tree
-from fluxacct.formatting import formatters as fmt
 from fluxacct import util
 from fluxacct.util import with_cursor
 
@@ -224,6 +222,28 @@ def _build_sharetree(cur):
     return sharetree
 
 
+def _bank_info_node(node):
+    """Return the fields of a sharetree node that bank-info displays."""
+    data = {
+        key: node[key]
+        for key in (
+            "shortname",
+            "depth",
+            "isuser",
+            "shares",
+            "nshares",
+            "usage",
+            "nusage",
+            "fshare",
+        )
+    }
+    # nan and inf are not valid JSON, so send them as strings
+    for key in ("nshares", "usage", "nusage", "fshare"):
+        if isinstance(data[key], float) and not math.isfinite(data[key]):
+            data[key] = str(data[key])
+    return data
+
+
 @with_cursor
 def add_bank(
     conn, cur, bank, shares, parent_bank="", priority=0.0, ignore_older_than=0
@@ -290,6 +310,42 @@ def add_bank(
         raise sqlite3.IntegrityError(f"bank {bank} already exists in bank_table")
 
 
+def _bank_tree(cur, bank, concise=False, active=False, depth=0):
+    """
+    Return the sub-banks of bank, and the associations under its leaf banks,
+    as a list of nodes in the order they are displayed in a tree.
+    """
+    # fetch direct sub banks
+    cur.execute(
+        "SELECT bank,active,shares,job_usage FROM bank_table WHERE parent_bank=?",
+        (bank,),
+    )
+    sub_banks = cur.fetchall()
+    if not sub_banks:
+        # leaf bank: list users
+        select_stmt = (
+            "SELECT username,shares,job_usage,fairshare,active FROM association_table "
+            "WHERE bank=?"
+        )
+        if concise:
+            # only display associations that have a job usage value greater than 0
+            select_stmt += " AND job_usage > 0"
+        if active:
+            # only display associations that are currently active under this bank
+            select_stmt += " AND active=1"
+        cur.execute(select_stmt, (bank,))
+        return [
+            {"type": "user", "depth": depth, "bank": bank, **dict(user)}
+            for user in cur.fetchall()
+        ]
+
+    nodes = []
+    for sub_bank in sub_banks:
+        nodes.append({"type": "bank", "depth": depth, **dict(sub_bank)})
+        nodes.extend(_bank_tree(cur, sub_bank["bank"], concise, active, depth + 1))
+    return nodes
+
+
 @with_cursor
 def view_bank(
     conn,
@@ -297,18 +353,30 @@ def view_bank(
     bank,
     tree=False,
     users=False,
-    parsable=False,
     cols=None,
-    format_string="",
     concise=False,
     active=False,
 ):
+    """
+    View a bank in bank_table.
+
+    Args:
+        bank: the name of the bank.
+        tree: also return the sub-banks and associations under the bank.
+        users: also return the associations in the bank.
+        cols: a list of columns from the table to include in the output. By default, all
+            columns are included.
+        concise: only include associations that have a job usage value > 0.
+        active: only include associations that are active.
+
+    Returns:
+        the bank as {"columns": [...], "rows": [...]}, with the nodes of the tree under
+        "tree" if tree is set and the associations as {"columns", "rows"} under
+        "users" if users is set.
+    """
     if tree and cols is not None:
         # tree format cannot be combined with custom formatting, so raise an Exception
         raise ValueError(f"--tree option does not support custom formatting")
-    if parsable and not tree:
-        # --parsable can only be called with --tree, so raise an Exception
-        raise ValueError(f"-P/--parsable can only be passed with -t/--tree")
 
     # use all column names if none are passed in
     cols = cols or schema.BANK_TABLE
@@ -317,19 +385,24 @@ def view_bank(
     # construct SELECT statement
     select_stmt = f"SELECT {', '.join(cols)} FROM bank_table WHERE bank=?"
     cur.execute(select_stmt, (bank,))
+    result = sql.query_result(cur)
+    if not result["rows"]:
+        raise ValueError(f"bank {bank} not found in bank_table")
 
-    # initialize BankFormatter object
-    formatter = fmt.BankFormatter(cur, bank)
-
-    if format_string != "":
-        return formatter.as_format_string(format_string)
     if tree:
-        if parsable:
-            return formatter.as_parsable_tree(bank, concise, active)
-        return formatter.as_tree(concise, active)
+        result["tree"] = _bank_tree(cur, bank, concise, active)
     if users:
-        return formatter.with_users(bank, concise, active)
-    return formatter.as_json()
+        select_stmt = (
+            "SELECT username,active,default_bank,shares,job_usage,fairshare "
+            "FROM association_table WHERE bank=?"
+        )
+        if concise:
+            select_stmt += " AND job_usage > 0"
+        if active:
+            select_stmt += " AND active=1"
+        cur.execute(select_stmt, (bank,))
+        result["users"] = sql.query_result(cur)
+    return result
 
 
 @with_cursor
@@ -451,14 +524,7 @@ def edit_bank(
 
 
 @with_cursor
-def list_banks(
-    conn,
-    cur,
-    inactive=False,
-    cols=None,
-    json_fmt=False,
-    format_string="",
-):
+def list_banks(conn, cur, inactive=False, cols=None):
     """
     List all banks in bank_table.
 
@@ -467,10 +533,9 @@ def list_banks(
             active will be included in the output.
         cols: a list of columns from the table to include in the output. By default, all
             columns are included.
-        table: output data in bank_table in table format. By default, the format of any
-            returned data is in JSON.
-        format_string: a format string defining how each row should be formatted. Column
-            names should be used as placeholders.
+
+    Returns:
+        the banks as {"columns": [...], "rows": [...]}.
     """
     # use all column names if none are passed in
     cols = cols or schema.BANK_TABLE
@@ -482,13 +547,7 @@ def list_banks(
         select_stmt += " WHERE active=1"
     cur.execute(select_stmt)
 
-    # initialize AccountingFormatter object
-    formatter = fmt.AccountingFormatter(cur)
-    if format_string != "":
-        return formatter.as_format_string(format_string)
-    if json_fmt:
-        return formatter.as_json()
-    return formatter.as_table()
+    return sql.query_result(cur)
 
 
 @with_cursor
@@ -499,30 +558,29 @@ def bank_info(
     tree_no_users=None,
     to_root=None,
     user=None,
-    verbose=False,
-    parsable=False,
-    noheader=False,
     exclude=None,
 ):
     """
-    Display fairshare and priority information for banks and users.
+    Get fairshare and priority information for banks and users.
 
     Args:
         tree: bank name to display all children of, including users
         tree_no_users: bank name to display all children of, excluding users
         to_root: bank name to display all parents for up to root
         user: username to query
-        verbose: display detailed usage info
-        parsable: output "|" delimited columns for easy parsing
-        noheader: do not display headers
         exclude: do not display this bank in output
+
+    Returns:
+        {"default_bank": the user's default bank or None, "nodes": [...]}, with
+        the nodes of the sharetree in the order they are displayed.
     """
     # determine which bank/user we're querying
     bank = tree or tree_no_users or to_root
 
-    # get current user if no user or bank specified
+    # the service runs as a different user than the caller, so the caller
+    # has to say who or what to show
     if bank is None and user is None:
-        user = pwd.getpwuid(os.getuid()).pw_name
+        raise ValueError("one of user, tree, tree_no_users, to_root is required")
 
     # if querying a user, get their default bank
     default_bank = None
@@ -537,18 +595,19 @@ def bank_info(
     # build the tree structure from the database
     sharetree = _build_sharetree(cur)
 
-    # find the target node(s)
+    # find the target node(s); a user can have the same name as a bank (e.g.
+    # "root"), so only match users when looking for a user
     target_name = user if user else bank
     target_nodes = [
-        node for node in sharetree.values() if node["shortname"] == target_name
+        node
+        for node in sharetree.values()
+        if node["shortname"] == target_name and (node["isuser"] or not user)
     ]
 
     if not target_nodes:
         raise ValueError(f'Could not find "{target_name}"')
 
-    output_lines = []
-    if not noheader:
-        output_lines.append(fmt.format_bank_info_header(verbose, parsable))
+    display_nodes = []
 
     # display based on mode
     if to_root is not None or (
@@ -562,37 +621,29 @@ def bank_info(
             while node["depth"] > 0:
                 if exclude and node["shortname"] == exclude:
                     skip_path = True
-                path.append(
-                    fmt.format_bank_info_node(node, default_bank, verbose, parsable)
-                )
+                path.append(_bank_info_node(node))
                 node = sharetree[node["parent"]]
             if skip_path:
                 continue
-            path.append(
-                fmt.format_bank_info_node(node, default_bank, verbose, parsable)
-            )
+            path.append(_bank_info_node(node))
             path.reverse()
-            output_lines.extend(path)
+            display_nodes.extend(path)
     elif tree is not None or tree_no_users is not None:
         # display from target down to leaves
         def traverse_down(node, include_users):
-            lines = [fmt.format_bank_info_node(node, default_bank, verbose, parsable)]
+            lines = [_bank_info_node(node)]
             for child_name in sorted(node["children"]):
                 child = sharetree[f"{node['name']}{child_name}/"]
                 if exclude and child["shortname"] == exclude:
                     continue
                 if child["isuser"]:
                     if include_users:
-                        lines.append(
-                            fmt.format_bank_info_node(
-                                child, default_bank, verbose, parsable
-                            )
-                        )
+                        lines.append(_bank_info_node(child))
                 else:
                     lines.extend(traverse_down(child, include_users))
             return lines
 
         for target in target_nodes:
-            output_lines.extend(traverse_down(target, tree is not None))
+            display_nodes.extend(traverse_down(target, tree is not None))
 
-    return "\n".join(output_lines)
+    return {"default_bank": default_bank, "nodes": display_nodes}

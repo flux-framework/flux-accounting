@@ -17,6 +17,8 @@ import time
 
 from fluxacct.database import create as c
 from fluxacct.database import schema
+from fluxacct.database import sql
+from fluxacct.entities import associations as u
 from fluxacct.entities import banks as b
 from fluxacct.formatting import formatters as fmt
 
@@ -40,7 +42,8 @@ class TestAccountingCLI(unittest.TestCase):
         b.add_bank(conn, bank="A", shares=1, parent_bank="root")
 
         cur.execute("SELECT * FROM bank_table")
-        formatter = fmt.AccountingFormatter(cur)
+        result = sql.query_result(cur)
+        formatter = fmt.AccountingFormatter(result["columns"], result["rows"])
 
         self.assertIsInstance(formatter, fmt.AccountingFormatter)
 
@@ -77,7 +80,7 @@ class TestAccountingCLI(unittest.TestCase):
           }
         ]
         """)
-        test = b.list_banks(conn, json_fmt=True)
+        test = fmt.render_rows(b.list_banks(conn), json_fmt=True)
         self.assertEqual(expected.strip(), test.strip())
 
     # test JSON output with custom columns
@@ -92,7 +95,7 @@ class TestAccountingCLI(unittest.TestCase):
           }
         ]
         """)
-        test = b.list_banks(conn, json_fmt=True, cols=["bank_id"])
+        test = fmt.render_rows(b.list_banks(conn, cols=["bank_id"]), json_fmt=True)
         self.assertEqual(expected.strip(), test.strip())
 
     def test_list_banks_custom_two(self):
@@ -108,7 +111,9 @@ class TestAccountingCLI(unittest.TestCase):
           }
         ]
         """)
-        test = b.list_banks(conn, json_fmt=True, cols=["bank_id", "bank"])
+        test = fmt.render_rows(
+            b.list_banks(conn, cols=["bank_id", "bank"]), json_fmt=True
+        )
         self.assertEqual(expected.strip(), test.strip())
 
     def test_list_banks_custom_three(self):
@@ -126,7 +131,9 @@ class TestAccountingCLI(unittest.TestCase):
           }
         ]
         """)
-        test = b.list_banks(conn, json_fmt=True, cols=["bank_id", "bank", "active"])
+        test = fmt.render_rows(
+            b.list_banks(conn, cols=["bank_id", "bank", "active"]), json_fmt=True
+        )
         self.assertEqual(expected.strip(), test.strip())
 
     def test_list_banks_custom_four(self):
@@ -146,8 +153,9 @@ class TestAccountingCLI(unittest.TestCase):
           }
         ]
         """)
-        test = b.list_banks(
-            conn, json_fmt=True, cols=["bank_id", "bank", "active", "parent_bank"]
+        test = fmt.render_rows(
+            b.list_banks(conn, cols=["bank_id", "bank", "active", "parent_bank"]),
+            json_fmt=True,
         )
         self.assertEqual(expected.strip(), test.strip())
 
@@ -170,10 +178,12 @@ class TestAccountingCLI(unittest.TestCase):
           }
         ]
         """)
-        test = b.list_banks(
-            conn,
+        test = fmt.render_rows(
+            b.list_banks(
+                conn,
+                cols=["bank_id", "bank", "active", "parent_bank", "shares"],
+            ),
             json_fmt=True,
-            cols=["bank_id", "bank", "active", "parent_bank", "shares"],
         )
         self.assertEqual(expected.strip(), test.strip())
 
@@ -198,10 +208,19 @@ class TestAccountingCLI(unittest.TestCase):
           }
         ]
         """)
-        test = b.list_banks(
-            conn,
+        test = fmt.render_rows(
+            b.list_banks(
+                conn,
+                cols=[
+                    "bank_id",
+                    "bank",
+                    "active",
+                    "parent_bank",
+                    "shares",
+                    "job_usage",
+                ],
+            ),
             json_fmt=True,
-            cols=["bank_id", "bank", "active", "parent_bank", "shares", "job_usage"],
         )
         self.assertEqual(expected.strip(), test.strip())
 
@@ -212,7 +231,7 @@ class TestAccountingCLI(unittest.TestCase):
         1       | root | true   |             | 1      | 0.0       | 0.0      | 0                
         2       | A    | true   | root        | 1      | 0.0       | 0.0      | 0      
         """)
-        test = b.list_banks(conn)
+        test = fmt.render_rows(b.list_banks(conn))
         self.assertEqual(expected.strip(), test.strip())
 
     def test_list_banks_table_custom_one(self):
@@ -222,7 +241,7 @@ class TestAccountingCLI(unittest.TestCase):
         1      
         2            
         """)
-        test = b.list_banks(conn, cols=["bank_id"])
+        test = fmt.render_rows(b.list_banks(conn, cols=["bank_id"]))
         self.assertEqual(expected.strip(), test.strip())
 
     def test_list_banks_table_custom_two(self):
@@ -232,7 +251,7 @@ class TestAccountingCLI(unittest.TestCase):
         1       | root
         2       | A      
         """)
-        test = b.list_banks(conn, cols=["bank_id", "bank"])
+        test = fmt.render_rows(b.list_banks(conn, cols=["bank_id", "bank"]))
         self.assertEqual(expected.strip(), test.strip())
 
     def test_list_banks_table_custom_three(self):
@@ -242,7 +261,7 @@ class TestAccountingCLI(unittest.TestCase):
         1       | root | true  
         2       | A    | true     
         """)
-        test = b.list_banks(conn, cols=["bank_id", "bank", "active"])
+        test = fmt.render_rows(b.list_banks(conn, cols=["bank_id", "bank", "active"]))
         self.assertEqual(expected.strip(), test.strip())
 
     def test_list_banks_table_custom_four(self):
@@ -252,7 +271,9 @@ class TestAccountingCLI(unittest.TestCase):
         1       | root | true   |            
         2       | A    | true   | root
         """)
-        test = b.list_banks(conn, cols=["bank_id", "bank", "active", "parent_bank"])
+        test = fmt.render_rows(
+            b.list_banks(conn, cols=["bank_id", "bank", "active", "parent_bank"])
+        )
         self.assertEqual(expected.strip(), test.strip())
 
     def test_list_banks_table_custom_five(self):
@@ -262,9 +283,11 @@ class TestAccountingCLI(unittest.TestCase):
         1       | root | true   |             | 1     
         2       | A    | true   | root        | 1
         """)
-        test = b.list_banks(
-            conn,
-            cols=["bank_id", "bank", "active", "parent_bank", "shares"],
+        test = fmt.render_rows(
+            b.list_banks(
+                conn,
+                cols=["bank_id", "bank", "active", "parent_bank", "shares"],
+            )
         )
         self.assertEqual(expected.strip(), test.strip())
 
@@ -275,11 +298,103 @@ class TestAccountingCLI(unittest.TestCase):
         1       | root | true   |             | 1      | 0.0      
         2       | A    | true   | root        | 1      | 0.0
         """)
-        test = b.list_banks(
-            conn,
-            cols=["bank_id", "bank", "active", "parent_bank", "shares", "job_usage"],
+        test = fmt.render_rows(
+            b.list_banks(
+                conn,
+                cols=[
+                    "bank_id",
+                    "bank",
+                    "active",
+                    "parent_bank",
+                    "shares",
+                    "job_usage",
+                ],
+            )
         )
         self.assertEqual(expected.strip(), test.strip())
+
+    # view_bank() returns the sub-banks and associations under a bank in the
+    # order they are displayed
+    def test_view_bank_data(self):
+        u.add_user(conn, username="user1", bank="A")
+        result = b.view_bank(conn, bank="root", tree=True, users=True)
+        self.assertEqual(result["columns"], schema.BANK_TABLE)
+        self.assertEqual(result["rows"][0][1], "root")
+        self.assertEqual(
+            result["tree"],
+            [
+                {
+                    "type": "bank",
+                    "depth": 0,
+                    "bank": "A",
+                    "active": 1,
+                    "shares": 1,
+                    "job_usage": 0.0,
+                },
+                {
+                    "type": "user",
+                    "depth": 1,
+                    "bank": "A",
+                    "username": "user1",
+                    "shares": 1,
+                    "job_usage": 0.0,
+                    "fairshare": 0.5,
+                    "active": 1,
+                },
+            ],
+        )
+        self.assertEqual(result["users"]["rows"], [])
+
+    def test_view_bank_render_tree(self):
+        expected = textwrap.dedent("""\
+        Bank                            Username              Active           RawShares            RawUsage           Fairshare
+        root                                                    true                   1                 0.0
+         A                                                      true                   1                 0.0
+          A                                user1                true                   1                 0.0                 0.5
+        """)
+        test = fmt.render_view_bank(
+            b.view_bank(conn, bank="root", tree=True), "root", tree=True
+        )
+        self.assertEqual(expected, test)
+
+    def test_view_bank_render_parsable_tree(self):
+        expected = textwrap.dedent("""\
+        Bank|Username|Active|RawShares|RawUsage|Fairshare
+        root||true|1|0.0
+         A||true|1|0.0
+          A|user1|true|1|0.0|0.5
+        """)
+        test = fmt.render_view_bank(
+            b.view_bank(conn, bank="root", tree=True), "root", tree=True, parsable=True
+        )
+        self.assertEqual(expected, test)
+
+    def test_view_bank_render_users(self):
+        test = fmt.render_view_bank(
+            b.view_bank(conn, bank="A", cols=["bank"], users=True), "A", users=True
+        )
+        self.assertEqual(
+            test.split("\n\n")[0],
+            fmt.render_rows(b.view_bank(conn, bank="A", cols=["bank"])),
+        )
+        self.assertIn("user1    | true   | A", test.split("\n\n")[1])
+
+    def test_view_bank_render_no_users(self):
+        test = fmt.render_view_bank(
+            b.view_bank(conn, bank="root", users=True), "root", users=True
+        )
+        self.assertTrue(test.endswith("\n\nno users under root"))
+
+    # without -t or -u, view-bank prints JSON unless a format string is passed
+    def test_view_bank_render_default(self):
+        result = b.view_bank(conn, bank="A")
+        self.assertEqual(
+            fmt.render_view_bank(result, "A"), fmt.render_rows(result, json_fmt=True)
+        )
+        self.assertEqual(
+            fmt.render_view_bank(result, "A", tree=True, format_string="{bank}"),
+            "bank\nA",
+        )
 
     # remove database and log file
     @classmethod

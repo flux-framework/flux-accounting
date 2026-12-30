@@ -12,40 +12,30 @@
 import shutil
 import sys
 
+from fluxacct.database import sql
+
 
 class RenderBarGraph:
     """A class for displaying a horizontal bar graph."""
 
-    def __init__(self, conn, query, query_params=(), bar_char="█", fallback_char="#"):
+    def __init__(self, columns, rows, label_fn, bar_char="█", fallback_char="#"):
         """
         Initialize the graph renderer.
 
         Parameters:
-            conn: A SQLite Connection object.
-            query: The query to the flux-accounting DB to actually fetch the data used
-                in the graph.
-            query_params: Any parameters specified for the SQLite query.
+            columns: The names of the columns of the data; the bars show the
+                job_usage column.
+            rows: The rows of data, each a sequence of values in column order.
+            label_fn: A function that returns the label of a row, passed as a
+                dict of column names to values.
             bar_char: The primary character to draw the bars (default: block char).
             fallback_char: A fallback ASCII character if primary char can't be encoded in
                 the terminal.
         """
-        self.conn = conn
+        self.rows = [dict(zip(columns, row)) for row in rows]
+        self.label_fn = label_fn
         self.bar_char = bar_char
         self.fallback_char = fallback_char
-        self.query = query
-        self.query_params = query_params
-
-    def fetch_rows(self):
-        cur = self.conn.cursor()
-        if self.query_params != ():
-            cur.execute(self.query, self.query_params)
-        else:
-            cur.execute(self.query)
-        return cur.fetchall()
-
-    def make_label(self, row):
-        """Return string label for a row; override in subclasses."""
-        raise NotImplementedError
 
     def _bar_char(self):
         """Return the appropriate bar character based on terminal encoding support."""
@@ -57,13 +47,11 @@ class RenderBarGraph:
             return self.fallback_char
 
     def draw(self):
-        rows = self.fetch_rows()
-        if not rows:
+        if not self.rows:
             return "no data to display"
 
-        labels = [self.make_label(row) for row in rows]
-        # last column will be the numerical value to display
-        values = [row[-1] for row in rows]
+        labels = [self.label_fn(row) for row in self.rows]
+        values = [row["job_usage"] for row in self.rows]
 
         term_width = shutil.get_terminal_size().columns
         # max width for the labels on y-axis
@@ -81,77 +69,46 @@ class RenderBarGraph:
         return "\n".join(lines)
 
 
-class AssociationUsageGraph(RenderBarGraph):
-    def __init__(self, conn, limit, bar_char="█", fallback_char="#"):
-        """
-        A subclass of RenderBarGraph to display job_usage data from the
-        association_table. Order the data in descending order by job_usage. Allow for a
-        configurable amount of data to be displayed in the graph.
-
-        Args:
-            conn: The SQLite Connection object.
-            limit: The max number of rows to display on the graph.
-            bar_char: The character used to display the horizontal bar on the graph.
-            fallback_char: A fallback character used to display the horizontal bar on
-                the graph.
-        """
-        self.conn = conn
-        self.limit = limit
-        self.bar_char = bar_char
-        self.fallback_char = fallback_char
-        # the following attributes are manually set here to query the flux-accounting
-        # DB using the fetch_rows() method in the RenderBarGraph class
-        self.query = (
-            "SELECT username,bank,job_usage FROM association_table "
-            "ORDER BY job_usage DESC LIMIT ?"
-        )
-        self.query_params = (self.limit,)
-        super().__init__(conn, self.query, self.query_params)
-
-    def make_label(self, row):
-        return f"{row['username']} / {row['bank']}"
-
-
-class BankUsageGraph(RenderBarGraph):
-    def __init__(self, conn, limit, bar_char="█", fallback_char="#"):
-        """
-        A subclass of RenderBarGraph to display job_usage data from the
-        bank_table. Order the data in descending order by job_usage. Allow for a
-        configurable amount of data to be displayed in the graph.
-
-        Args:
-            conn: The SQLite Connection object.
-            limit: The max number of rows to display on the graph.
-            bar_char: The character used to display the horizontal bar on the graph.
-            fallback_char: A fallback character used to display the horizontal bar on
-                the graph.
-        """
-        self.conn = conn
-        self.limit = limit
-        self.bar_char = bar_char
-        self.fallback_char = fallback_char
-        self.query = (
-            "SELECT bank,job_usage FROM bank_table WHERE parent_bank != '' "
-            "ORDER BY job_usage DESC LIMIT ?"
-        )
-        self.query_params = (self.limit,)
-        super().__init__(conn, self.query, self.query_params)
-
-    def make_label(self, row):
-        return row["bank"]
-
-
 def show_usage(conn, table, limit=10):
     """
-    Create a horizontal bar graph for displaying job usage data for either associations
-    or banks.
+    Get the job usage data of either associations or banks, in descending order
+    by job_usage.
 
     Args:
         conn: The SQLite Connection object.
         table: The name of the table to pull job usage data from.
-        limit: The max number of rows to display on the graph.
+        limit: The max number of rows to return.
+
+    Returns:
+        the job usage data as {"columns": [...], "rows": [...]}.
+    """
+    cur = conn.cursor()
+    if table == "associations":
+        cur.execute(
+            "SELECT username,bank,job_usage FROM association_table "
+            "ORDER BY job_usage DESC LIMIT ?",
+            (limit,),
+        )
+    else:
+        cur.execute(
+            "SELECT bank,job_usage FROM bank_table WHERE parent_bank != '' "
+            "ORDER BY job_usage DESC LIMIT ?",
+            (limit,),
+        )
+    return sql.query_result(cur)
+
+
+def render_show_usage(result, table):
+    """
+    Create a horizontal bar graph of the job usage data returned by show_usage().
     """
     if table == "associations":
-        return AssociationUsageGraph(conn, limit=limit).draw()
+        return RenderBarGraph(
+            result["columns"],
+            result["rows"],
+            lambda row: f"{row['username']} / {row['bank']}",
+        ).draw()
 
-    return BankUsageGraph(conn, limit=limit).draw()
+    return RenderBarGraph(
+        result["columns"], result["rows"], lambda row: row["bank"]
+    ).draw()

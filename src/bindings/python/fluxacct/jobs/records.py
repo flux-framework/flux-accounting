@@ -15,31 +15,7 @@ import os
 from flux.resource import ResourceSet
 from flux.job.JobID import JobID
 from flux.constants import FLUX_USERID_UNKNOWN
-from fluxacct.formatting import formatters as fmt
 from fluxacct import util
-
-JOB_RECORD_FIELDS = [
-    "jobid",
-    "username",
-    "userid",
-    "t_submit",
-    "t_run",
-    "t_inactive",
-    "nnodes",
-    "project",
-    "bank",
-    "requested_duration",
-    "actual_duration",
-    "duration_delta",
-]
-JOB_RECORD_FLOAT_FIELDS = {
-    "t_submit",
-    "t_run",
-    "t_inactive",
-    "requested_duration",
-    "actual_duration",
-    "duration_delta",
-}
 
 
 def _lookup(obj, *path):
@@ -81,9 +57,10 @@ class JobRecord:
         ngpus,
         jobname=None,
         jobid_format="f58",
+        username=None,
     ):
         self.userid = userid
-        self.username = util.get_username(userid)
+        self.username = util.get_username(userid) if username is None else username
         self.jobid = util.JobIDFormat(jobid, jobid_format=jobid_format)
         self.t_submit = t_submit
         self.t_run = t_run
@@ -109,42 +86,6 @@ class JobRecord:
     @property
     def duration_delta(self):
         return self.requested_duration - self.actual_duration
-
-
-def convert_to_str(job_records, fmt_string=None):
-    """
-    Convert the results of a query to the jobs table to a readable string
-    that can either be output to stdout or written to a file.
-    """
-    if fmt_string:
-        output = fmt.JobsFormatter(fmt_string)
-        return output.build_table(job_records)
-
-    def field_str(record, field):
-        val = getattr(record, field)
-        if field in JOB_RECORD_FLOAT_FIELDS:
-            return f"{val:.2f}"
-        return str(val)
-
-    col_widths = {field: len(field) for field in JOB_RECORD_FIELDS}
-    for record in job_records:
-        for field in JOB_RECORD_FIELDS:
-            # make sure length of the field itself doesn't truncate header length
-            col_widths[field] = max(col_widths[field], len(field_str(record, field)))
-
-    # build a format string using the computed widths
-    parts = []
-    for field in JOB_RECORD_FIELDS:
-        width = col_widths[field]
-        if field in JOB_RECORD_FLOAT_FIELDS:
-            parts.append(f"{{{field}:<{width}.2f}}")
-        else:
-            parts.append(f"{{{field}:<{width}}}")
-
-    fmt_string = " | ".join(parts)
-
-    output = fmt.JobsFormatter(fmt_string)
-    return output.build_table(job_records)
 
 
 def extract_job_name(jobspec):
@@ -402,10 +343,30 @@ def get_jobs(conn, **kwargs):
     return job_records
 
 
-def view_jobs(conn, fields, jobid_format="f58", **kwargs):
-    # look up jobs in jobs table
-    job_records = convert_to_obj(get_jobs(conn, **kwargs), jobid_format=jobid_format)
-    # convert query result to a readable string
-    job_records_str = convert_to_str(job_records, fields)
+def view_jobs(conn, include_resources=False, **kwargs):
+    """
+    Return the jobs in the jobs table that match kwargs as a list of dicts.
+    The raw R of each job is only included if include_resources is set.
+    """
+    jobs = []
+    for record in convert_to_obj(get_jobs(conn, **kwargs)):
+        job = {
+            "userid": record.userid,
+            "username": record.username,
+            "jobid": int(record.jobid.dec),
+            "t_submit": record.t_submit,
+            "t_run": record.t_run,
+            "t_inactive": record.t_inactive,
+            "nnodes": record.nnodes,
+            "ncores": record.ncores,
+            "ngpus": record.ngpus,
+            "project": record.project,
+            "bank": record.bank,
+            "requested_duration": record.requested_duration,
+            "actual_duration": record.actual_duration,
+        }
+        if include_resources:
+            job["resources"] = record.resources
+        jobs.append(job)
 
-    return job_records_str
+    return {"jobs": jobs}

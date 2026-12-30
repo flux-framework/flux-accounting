@@ -13,7 +13,6 @@ import sqlite3
 
 from fluxacct.database import schema
 from fluxacct.database import sql
-from fluxacct.formatting import formatters as fmt
 from fluxacct.util import with_cursor
 
 ###############################################################
@@ -46,17 +45,15 @@ def project_is_active(cur, project):
 
 
 @with_cursor
-def view_project(conn, cur, project, parsable=False, format_string=None):
+def view_project(conn, cur, project):
+    """Return the row of a project as {"columns": [...], "rows": [...]}."""
     # get the information pertaining to a project in the DB
     cur.execute("SELECT * FROM project_table where project=?", (project,))
 
-    formatter = fmt.ProjectFormatter(cur, project)
-
-    if format_string is not None:
-        return formatter.as_format_string(format_string)
-    if parsable:
-        return formatter.as_table()
-    return formatter.as_json()
+    result = sql.query_result(cur)
+    if not result["rows"]:
+        raise ValueError(f"project {project} not found in project_table")
+    return result
 
 
 @with_cursor
@@ -115,15 +112,16 @@ def delete_project(conn, cur, project):
 
 
 @with_cursor
-def list_projects(conn, cur, cols=None, json_fmt=False, format_string=None):
+def list_projects(conn, cur, cols=None):
     """
     List all of the available projects registered in the project_table.
 
     Args:
         cols: a list of columns from the table to include in the output. By default, all
             columns are included.
-        table: output data in bank_table in table format. By default, the format of any
-            returned data is in JSON.
+
+    Returns:
+        the projects as {"columns": [...], "rows": [...]}.
     """
     # use all column names if none are passed in
     cols = cols or schema.PROJECT_TABLE
@@ -132,10 +130,4 @@ def list_projects(conn, cur, cols=None, json_fmt=False, format_string=None):
     select_stmt = f"SELECT {', '.join(cols)} FROM project_table"
     cur.execute(select_stmt)
 
-    # initialize AccountingFormatter object
-    formatter = fmt.AccountingFormatter(cur)
-    if format_string is not None:
-        return formatter.as_format_string(format_string)
-    if json_fmt:
-        return formatter.as_json()
-    return formatter.as_table()
+    return sql.query_result(cur)

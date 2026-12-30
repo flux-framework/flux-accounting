@@ -15,23 +15,43 @@ import string
 
 import flux.util
 import fluxacct.util as u
+from fluxacct.jobs.records import JobRecord
+
+JOB_RECORD_FIELDS = [
+    "jobid",
+    "username",
+    "userid",
+    "t_submit",
+    "t_run",
+    "t_inactive",
+    "nnodes",
+    "project",
+    "bank",
+    "requested_duration",
+    "actual_duration",
+    "duration_delta",
+]
+JOB_RECORD_FLOAT_FIELDS = {
+    "t_submit",
+    "t_run",
+    "t_inactive",
+    "requested_duration",
+    "actual_duration",
+    "duration_delta",
+}
 
 
 class AccountingFormatter:
-    def __init__(self, cursor, error_msg="no results found in query"):
+    def __init__(self, column_names, rows):
         """
-        Initialize an AccountingFormatter object with a SQLite cursor.
+        Initialize an AccountingFormatter object with the results of a query.
 
         Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
+            column_names: the names of the columns.
+            rows: the rows of data, each a sequence of values in column order.
         """
-        self.cursor = cursor
-        self.column_names = [description[0] for description in cursor.description]
-        self.rows = self.cursor.fetchall()
-
-        if not self.rows:
-            # the SQL query didn't fetch any results; raise an Exception
-            raise ValueError(error_msg)
+        self.column_names = list(column_names)
+        self.rows = rows
 
     def _transform_row(self, row):
         """Transform display values in a row before formatting."""
@@ -54,7 +74,7 @@ class AccountingFormatter:
 
     def get_rows(self):
         """
-        Return all rows fetched by the cursor.
+        Return all rows of the query result.
 
         Returns:
             list: list of tuples representing rows of data.
@@ -99,8 +119,7 @@ class AccountingFormatter:
         Returns:
             json_string: the data from the query formatted as a JSON string.
         """
-        # fetch column names
-        col_names = [description[0] for description in self.cursor.description]
+        col_names = self.column_names
 
         # create a list of dictionaries, one for each row
         table_data = [
@@ -140,233 +159,6 @@ class AccountingFormatter:
                 f"Invalid column name in format string: {exc.args[0]}."
                 + f"\nAvailable columns: {','.join(self.column_names)}"
             )
-
-
-class BankFormatter(AccountingFormatter):
-    """
-    Subclass of AccountingFormatter that includes additional methods for printing
-    out banks/sub-banks in a hierarchical format and lists of users under banks.
-    """
-
-    def __init__(self, cursor, bank_name):
-        """
-        Initialize a BankFormatter object with a SQLite cursor.
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            bank_name: the name of the bank.
-        """
-        self.bank_name = bank_name
-        super().__init__(
-            cursor, error_msg=f"bank {self.bank_name} not found in bank_table"
-        )
-
-    def _iterate_hierarchy(
-        self, bank, fmt_bank, fmt_user, indent="", concise=False, active=False
-    ):
-        """
-        Internal generator to traverse banks and yield formatted lines.
-        """
-        # fetch direct sub banks
-        self.cursor.execute(
-            "SELECT bank,active,shares,job_usage FROM bank_table WHERE parent_bank=?",
-            (bank,),
-        )
-        sub_banks = self.cursor.fetchall()
-        if not sub_banks:
-            # leaf bank: list users
-            select_stmt = (
-                "SELECT username,shares,job_usage,fairshare,active FROM association_table "
-                "WHERE bank=?"
-            )
-            if concise:
-                # only display associations that have a job usage value greater than 0
-                select_stmt += " AND job_usage > 0"
-            if active:
-                # only display associations that are currently active under this bank
-                select_stmt += " AND active=1"
-            self.cursor.execute(
-                select_stmt,
-                (bank,),
-            )
-            for user in self.cursor.fetchall():
-                yield fmt_user(bank, user, indent)
-        else:
-            for sub_bank in sub_banks:
-                yield fmt_bank(sub_bank, indent)
-                yield from self._iterate_hierarchy(
-                    sub_bank["bank"], fmt_bank, fmt_user, indent + " ", concise, active
-                )
-
-    def as_tree(self, concise, active):
-        """
-        Format the flux-accounting bank hierarchy in tree format. The bank passed
-        into the query will serve as the root of the tree.
-
-        Returns:
-            hierarchy: the hierarchy of banks in bank_table with the passed-in bank
-                as the root of the tree.
-        """
-        # header for hierarchy string
-        header = (
-            "Bank".ljust(20)
-            + "Username".rjust(20)
-            + "Active".rjust(20)
-            + "RawShares".rjust(20)
-            + "RawUsage".rjust(20)
-            + "Fairshare".rjust(20)
-        )
-
-        # the root line of the hierarchy will not have an indent
-        root_bank = self.rows[0]
-        root_bank_status = "true" if root_bank["active"] == 1 else "false"
-        root_line = (
-            str(root_bank["bank"]).ljust(20)
-            + "".rjust(20)
-            + str(root_bank_status).rjust(20)
-            + str(root_bank["shares"]).rjust(20)
-            + str(round(root_bank["job_usage"], 2)).rjust(20)
-        )
-
-        def fmt_bank(row, indent):
-            prefix = indent + " "
-            bank_status = "true" if row["active"] == 1 else "false"
-            return (
-                prefix
-                + str(row["bank"]).ljust(20)
-                + "".rjust(20 - (len(prefix)))
-                + str(bank_status).rjust(20)
-                + str(row["shares"]).rjust(20)
-                + str(row["job_usage"]).rjust(20)
-            )
-
-        def fmt_user(bank, user, indent):
-            prefix = indent + " "
-            user_status = "true" if user["active"] == 1 else "false"
-            return (
-                prefix
-                + bank.ljust(20)
-                + str(user["username"]).rjust(20 - len(prefix))
-                + str(user_status).rjust(20)
-                + str(user["shares"]).rjust(20)
-                + str(user["job_usage"]).rjust(20)
-                + str(user["fairshare"]).rjust(20)
-            )
-
-        lines = [header, root_line]
-        lines.extend(
-            self._iterate_hierarchy(
-                root_bank["bank"], fmt_bank, fmt_user, "", concise, active
-            )
-        )
-        return "\n".join(lines) + "\n"
-
-    def as_parsable_tree(self, bank, concise, active):
-        """
-        Format the flux-accounting bank hierarchy in a parsable tree format starting with
-        the bank passed in serving as the root of the tree. Delimit the items in each row
-        with a pipe ('|') character.
-
-        Returns:
-            hierarchy: a string representing the hierarchy of banks in the
-                flux-accounting DB as a parsable tree.
-        """
-        # header for hierarchy string
-        header = "Bank|Username|Active|RawShares|RawUsage|Fairshare"
-
-        # the root line of the hierarchy will not have an indent
-        root_bank = self.rows[0]
-        root_bank_status = "true" if root_bank["active"] == 1 else "false"
-        root_line = (
-            f"{root_bank['bank']}||{root_bank_status}|{root_bank['shares']}|"
-            f"{str(round(root_bank['job_usage'], 2))}"
-        )
-
-        def fmt_bank(row, indent):
-            prefix = indent + " "
-            bank_status = "true" if row["active"] == 1 else "false"
-            return f"{prefix}{row['bank']}||{bank_status}|{row['shares']}|{row['job_usage']}"
-
-        def fmt_user(bank, user, indent):
-            prefix = indent + " "
-            user_status = "true" if user["active"] == 1 else "false"
-            return (
-                f"{prefix}{bank}|{user['username']}|{user_status}|{user['shares']}|"
-                f"{user['job_usage']}|{user['fairshare']}"
-            )
-
-        lines = [header, root_line]
-        lines.extend(
-            self._iterate_hierarchy(
-                root_bank["bank"], fmt_bank, fmt_user, "", concise, active
-            )
-        )
-        return "\n".join(lines) + "\n"
-
-    def with_users(self, bank, concise, active):
-        """
-        Print basic information for all of the users under a given bank in table
-        format.
-
-        Returns:
-            info: the information for both the bank and basic information for all
-                users under that bank.
-        """
-        try:
-            info = self.as_table()
-
-            select_stmt = (
-                "SELECT username,active,default_bank,shares,job_usage,fairshare "
-                "FROM association_table WHERE bank=?"
-            )
-            if concise:
-                select_stmt += " AND job_usage > 0"
-            if active:
-                select_stmt += " AND active=1"
-            self.cursor.execute(
-                select_stmt,
-                (bank,),
-            )
-
-            formatter = AccountingFormatter(self.cursor)
-            info += "\n\n" + formatter.as_table()
-            return info
-        except ValueError:
-            return info + f"\n\nno users under {bank}"
-
-
-class AssociationFormatter(AccountingFormatter):
-    """
-    Subclass of AccountingFormatter, specific to associations in the flux-accounting
-    database.
-    """
-
-    def __init__(self, cursor, username):
-        """
-        Initialize an AssociationFormatter object with a SQLite cursor.
-
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            username: the username of the association.
-        """
-        self.username = username
-        super().__init__(
-            cursor, error_msg=f"user {self.username} not found in association_table"
-        )
-
-    def list_banks(self):
-        """
-        Return all of the banks that the user belongs to with each bank
-        on its own line.
-        """
-        self.cursor.execute(
-            "SELECT bank FROM association_table WHERE username=?", (self.username,)
-        )
-        result = self.cursor.fetchall()
-        banks = ""
-        for bank in result:
-            banks += f"{str(bank['bank'])}\n"
-
-        return banks
 
 
 class JobsFormatter(flux.util.OutputFormat):
@@ -451,82 +243,215 @@ class JobsFormatter(flux.util.OutputFormat):
         return output_str
 
 
-class QueueFormatter(AccountingFormatter):
+# helper functions for displaying the rows returned by the flux-accounting
+# service; each takes a result {"columns": [...], "rows": [...]}, except
+# render_job_records(), which takes {"jobs": [...]}
+def render_rows(result, json_fmt=False, format_string=""):
+    """Format the rows of a list-* command: format string > JSON > table."""
+    formatter = AccountingFormatter(result["columns"], result["rows"])
+    if format_string:
+        return formatter.as_format_string(format_string)
+    if json_fmt:
+        return formatter.as_json()
+    return formatter.as_table()
+
+
+def render_view_rows(result, parsable=False, format_string=""):
+    """Format the rows of a view-* command: format string > table > JSON."""
+    formatter = AccountingFormatter(result["columns"], result["rows"])
+    if format_string:
+        return formatter.as_format_string(format_string)
+    if parsable:
+        return formatter.as_table()
+    return formatter.as_json()
+
+
+def render_view_user(result, parsable=False, list_banks=False, format_string=""):
     """
-    Subclass of AccountingFormatter that includes a custom error message in the
-    case where a queue does not exist in the queue_table.
+    Format the result of view-user, which has a "banks" list of all of the
+    user's banks when list_banks is set.
+    """
+    if list_banks and not format_string:
+        return "".join(f"{bank}\n" for bank in result["banks"])
+    return render_view_rows(result, parsable, format_string)
+
+
+def format_bank_tree(root, nodes, parsable=False):
+    """
+    Format a bank hierarchy as a tree, optionally delimiting the items in
+    each row with a pipe ('|') character.
+
+    Args:
+        root: the root bank of the tree, as a dict of bank_table columns.
+        nodes: the sub-banks and associations under root, in display order,
+            as returned by view_bank().
     """
 
-    def __init__(self, cursor, queue_name):
-        """
-        Initialize a QueueFormatter object with a SQLite cursor.
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            queue_name: the name of the queue.
-        """
-        self.queue_name = queue_name
-        super().__init__(
-            cursor, error_msg=f"queue {self.queue_name} not found in queue_table"
+    def status(node):
+        return "true" if node["active"] == 1 else "false"
+
+    # the root line of the hierarchy will not have an indent
+    root_usage = round(root["job_usage"], 2)
+    if parsable:
+        lines = [
+            "Bank|Username|Active|RawShares|RawUsage|Fairshare",
+            f"{root['bank']}||{status(root)}|{root['shares']}|{root_usage}",
+        ]
+    else:
+        lines = [
+            "Bank".ljust(20)
+            + "Username".rjust(20)
+            + "Active".rjust(20)
+            + "RawShares".rjust(20)
+            + "RawUsage".rjust(20)
+            + "Fairshare".rjust(20),
+            str(root["bank"]).ljust(20)
+            + "".rjust(20)
+            + status(root).rjust(20)
+            + str(root["shares"]).rjust(20)
+            + str(root_usage).rjust(20),
+        ]
+
+    for node in nodes:
+        prefix = " " * (node["depth"] + 1)
+        is_user = node["type"] == "user"
+        if parsable:
+            username = node["username"] if is_user else ""
+            line = (
+                f"{prefix}{node['bank']}|{username}|{status(node)}|"
+                f"{node['shares']}|{node['job_usage']}"
+            )
+            if is_user:
+                line += f"|{node['fairshare']}"
+        else:
+            username = str(node["username"]) if is_user else ""
+            line = (
+                prefix
+                + str(node["bank"]).ljust(20)
+                + username.rjust(20 - len(prefix))
+                + status(node).rjust(20)
+                + str(node["shares"]).rjust(20)
+                + str(node["job_usage"]).rjust(20)
+            )
+            if is_user:
+                line += str(node["fairshare"]).rjust(20)
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+def render_view_bank(
+    result, bank, tree=False, users=False, parsable=False, format_string=""
+):
+    """
+    Format the result of view-bank, which has a "tree" list of nodes when
+    tree is set and a "users" result when users is set: format string >
+    tree > bank and users tables > JSON.
+    """
+    formatter = AccountingFormatter(result["columns"], result["rows"])
+    if format_string:
+        return formatter.as_format_string(format_string)
+    if tree:
+        root = dict(zip(result["columns"], result["rows"][0]))
+        return format_bank_tree(root, result["tree"], parsable)
+    if users:
+        if not result["users"]["rows"]:
+            return formatter.as_table() + f"\n\nno users under {bank}"
+        users_formatter = AccountingFormatter(
+            result["users"]["columns"], result["users"]["rows"]
         )
+        return formatter.as_table() + "\n\n" + users_formatter.as_table()
+    return formatter.as_json()
 
 
-class ProjectFormatter(AccountingFormatter):
+def render_job_records(result, format_string=""):
     """
-    Subclass of AccountingFormatter that includes a custom error message in the
-    case where a project does not exist in the project_table.
+    Format the result of view-job-records, a {"jobs": [...]} list of job
+    records, with format_string or a table sized to fit the records.
     """
+    # "resources" is only in a record if the format string asked for it
+    job_records = [JobRecord(**{"resources": None, **job}) for job in result["jobs"]]
 
-    def __init__(self, cursor, project_name):
-        """
-        Initialize a ProjectFormatter object with a SQLite cursor.
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            project: the name of the project.
-        """
-        self.project_name = project_name
-        super().__init__(
-            cursor, error_msg=f"project {self.project_name} not found in project_table"
-        )
+    if format_string:
+        return JobsFormatter(format_string).build_table(job_records)
+
+    def field_str(record, field):
+        val = getattr(record, field)
+        if field in JOB_RECORD_FLOAT_FIELDS:
+            return f"{val:.2f}"
+        return str(val)
+
+    col_widths = {field: len(field) for field in JOB_RECORD_FIELDS}
+    for record in job_records:
+        for field in JOB_RECORD_FIELDS:
+            # make sure length of the field itself doesn't truncate header length
+            col_widths[field] = max(col_widths[field], len(field_str(record, field)))
+
+    # build a format string using the computed widths
+    parts = []
+    for field in JOB_RECORD_FIELDS:
+        width = col_widths[field]
+        if field in JOB_RECORD_FLOAT_FIELDS:
+            parts.append(f"{{{field}:<{width}.2f}}")
+        else:
+            parts.append(f"{{{field}:<{width}}}")
+
+    return JobsFormatter(" | ".join(parts)).build_table(job_records)
 
 
-class PriorityFactorFormatter(AccountingFormatter):
+def format_header(rtype, tunit, sizebins):
     """
-    Subclass of AccountingFormatter that includes a custom error message in the
-    case where a factor does not exist in the priority_factor_weight_table.
+    Return a formatted header line.
+
+    Args:
+        rtype: The resource type.
+        tunit: The time unit.
+        sizebins: The job size bins.
     """
+    if rtype is not None:
+        rtype = rtype.replace("by", "", 1)
+    else:
+        rtype = "association"
 
-    def __init__(self, cursor, factor):
-        """
-        Initialize a PriorityFactorFormatter object with a SQLite cursor.
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            factor: the name of the priority factor.
-        """
-        self.factor = factor
-        super().__init__(
-            cursor,
-            error_msg=f"factor {self.factor} not found in priority_factor_weight_table",
-        )
+    if tunit is None:
+        tunit = "sec"
+
+    if len(sizebins) < 2:
+        return "{:<26s}        total\n".format(rtype + "(node" + tunit + ")")
+    szstr = ""
+    for sizebin in sizebins:
+        szstr += " {:>13d}+".format(sizebin)
+    return "{:<24s}{}\n".format(rtype + "(node" + tunit + ")", szstr)
 
 
-class KeyValueFormatter(AccountingFormatter):
+def format_line(key, values, tunit):
     """
-    Subclass of AccountingFormatter that includes a custom error message in the
-    case where a key-value pair does not exist in config_table.
-    """
+    Return a formatted data line.
 
-    def __init__(self, cursor, key):
-        """
-        Initialize a KeyValueFormatter object with a SQLite cursor.
-        Args:
-            cursor: a SQLite Cursor object that has the results of a SQL query.
-            key: the key of the key-value pair.
-        """
-        self.key = key
-        super().__init__(
-            cursor,
-            error_msg=f"key {self.key} not found in config_table",
-        )
+    Args:
+        key: The prefix of the line.
+        values: The job usage in node-seconds for each job size bin.
+        tunit: The time unit.
+    """
+    divisor = 1
+    if tunit is not None and tunit == "hour":
+        divisor = 60 * 60
+    elif tunit is not None and tunit == "min":
+        divisor = 60
+
+    datastr = ""
+    for value in values:
+        datastr += " {:>14.2f}".format(value / divisor)
+
+    return "{:<24s}{}\n".format(key, datastr)
+
+
+def render_usage_report(result):
+    """Format the result of view-usage-report."""
+    tunit = result["time_unit"]
+    report = format_header(result["report_type"], tunit, result["sizebins"])
+    for row in result["rows"]:
+        report += format_line(row["key"], row["values"], tunit)
+    return report + format_line("TOTAL", result["total"], tunit)
 
 
 # general helper functions for displaying rows in the bank-info command
@@ -576,3 +501,24 @@ def format_bank_info_node(node, default_bank, verbose, parsable):
         f"{dname:20s} {node['shares']:10d} {node['nshares']:12.6f} "
         f"{node['nusage']:12.6f} {fsstr:>10s}"
     )
+
+
+def render_bank_info(result, verbose=False, parsable=False, noheader=False):
+    """
+    Format the result of bank-info, a {"default_bank": ..., "nodes": [...]}
+    list of sharetree nodes in display order.
+    """
+    lines = [] if noheader else [format_bank_info_header(verbose, parsable)]
+    for node in result["nodes"]:
+        # the service sends nan and inf as strings, which float() converts back
+        node = {
+            **node,
+            **{
+                key: float(node[key])
+                for key in ("nshares", "usage", "nusage", "fshare")
+            },
+        }
+        lines.append(
+            format_bank_info_node(node, result["default_bank"], verbose, parsable)
+        )
+    return "\n".join(lines)

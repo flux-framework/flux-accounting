@@ -16,8 +16,9 @@ DESCRIPTION
 .. program:: flux account bank-info
 
 :program:`flux account bank-info` displays fair-share and shares information
-for banks and users in the database. By default, if no options are specified,
-it shows information for the current user.
+for banks and users in the database. By default, if none of ``--tree``,
+``--tree-no-users``, ``--to-root``, or ``--user`` is passed, it shows
+information for the user running the command.
 
 .. option:: -t/--tree <bank>
 

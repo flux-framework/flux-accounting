@@ -10,9 +10,7 @@
 # SPDX-License-Identifier: LGPL-3.0
 ###############################################################
 import json
-import re
 import signal
-import string
 import sys
 import sqlite3
 import os
@@ -62,59 +60,6 @@ def background():
         sys.exit(0)
 
 
-# Limits on format strings sent by a client. The service renders format
-# strings on behalf of the client, so a huge width (e.g.
-# "{username:>3000000000}") or many wide fields would let any user make the
-# service build a huge string and run out of memory. These checks are a
-# stopgap until formatting moves to the client (see issue #1058).
-MAX_FORMAT_WIDTH = 256
-MAX_FORMAT_LENGTH = 1024
-
-
-def check_format_string(format_string):
-    """
-    Check a client-supplied format string before the service renders it.
-
-    Raises:
-        ValueError: the format string is not a string, is malformed, is
-            longer than MAX_FORMAT_LENGTH, uses a nested replacement field
-            in a format spec, requests a field width or precision larger
-            than MAX_FORMAT_WIDTH, or has widths that add up to more than
-            MAX_FORMAT_LENGTH.
-    """
-    if not isinstance(format_string, str):
-        raise ValueError("format must be a string")
-    if len(format_string) > MAX_FORMAT_LENGTH:
-        raise ValueError(f"format may not exceed {MAX_FORMAT_LENGTH} characters")
-    try:
-        parsed = list(string.Formatter().parse(format_string))
-    except ValueError as exc:
-        raise ValueError(f"invalid format string: {exc}") from exc
-    total = 0
-    for _, field, spec, _ in parsed:
-        if field is None or not spec:
-            continue
-        # a nested field such as "{username:{userid}}" takes its width from
-        # the data, which defeats the width check below
-        if "{" in spec:
-            raise ValueError("nested replacement fields are not allowed in format")
-        # check every number in the spec rather than parsing it, so a spec
-        # that a parser does not understand cannot skip the check
-        for num in re.findall(r"\d+", spec):
-            if len(num.lstrip("0")) > 3 or int(num) > MAX_FORMAT_WIDTH:
-                raise ValueError(
-                    f"field width and precision in format may not exceed "
-                    f"{MAX_FORMAT_WIDTH}"
-                )
-            total += int(num)
-    # many fields of an allowed width can still add up to a huge row
-    if total > MAX_FORMAT_LENGTH:
-        raise ValueError(
-            f"field widths in format may not add up to more than "
-            f"{MAX_FORMAT_LENGTH}"
-        )
-
-
 def safe_error_string(errstr):
     """
     Return errstr in a form that can always be encoded as UTF-8.
@@ -127,11 +72,10 @@ def safe_error_string(errstr):
 
 def check_payload(msg):
     """
-    Check that the payload of msg, if any, is a JSON object, and check any
-    format string in it.
+    Check that the payload of msg, if any, is a JSON object.
 
     Raises:
-        ValueError: the payload is not a JSON object or has a bad format.
+        ValueError: the payload is not a JSON object.
     """
     payload_str = msg.payload_str
     # some requests, e.g. shutdown_service, carry no payload
@@ -143,8 +87,22 @@ def check_payload(msg):
         raise ValueError(f"payload is not valid JSON: {exc}") from exc
     if not isinstance(payload, dict):
         raise ValueError("payload must be a JSON object")
-    if payload.get("format"):
-        check_format_string(payload["format"])
+
+
+def get_fields(payload):
+    """
+    Return the list of fields requested in payload, or None to select every
+    column.
+
+    Raises:
+        ValueError: fields is not a list of strings.
+    """
+    fields = payload.get("fields")
+    if not fields:
+        return None
+    if not isinstance(fields, list) or not all(isinstance(f, str) for f in fields):
+        raise ValueError("fields must be a list of strings")
+    return fields
 
 
 def respond_error(handle, msg, errstr):
@@ -243,10 +201,9 @@ class AccountingService:
 
         The Python bindings stop the reactor when a message handler raises,
         which would shut down the service for every user. The wrapper checks
-        the request's payload and any client-supplied format string before
-        calling the handler, and turns an exception raised by the handler,
-        including one raised while sending its response, into an error
-        response.
+        the request's payload before calling the handler, and turns an
+        exception raised by the handler, including one raised while sending
+        its response, into an error response.
         """
         handler = getattr(self, name)
         topic = name.replace("_", "-")
@@ -285,15 +242,9 @@ class AccountingService:
         val = u.view_user(
             self.conn,
             msg.payload["username"],
-            msg.payload.get("parsable"),
-            (
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            msg.payload.get("list_banks"),
-            msg.payload.get("format"),
-            msg.payload.get("job_usage"),
+            cols=get_fields(msg.payload),
+            list_banks=msg.payload.get("list_banks"),
+            job_usage=msg.payload.get("job_usage"),
         )
 
         payload = {"view_user": val}
@@ -304,13 +255,7 @@ class AccountingService:
     def list_users(self, handle, watcher, msg, arg):
         val = u.list_users(
             self.conn,
-            cols=(
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            json_fmt=msg.payload.get("json"),
-            format_string=msg.payload.get("format"),
+            cols=get_fields(msg.payload),
             active=msg.payload.get("active"),
             bank=msg.payload.get("bank"),
             shares=msg.payload.get("shares"),
@@ -391,17 +336,11 @@ class AccountingService:
         val = b.view_bank(
             self.conn,
             msg.payload["bank"],
-            msg.payload.get("tree"),
-            msg.payload.get("users"),
-            msg.payload.get("parsable"),
-            (
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            msg.payload.get("format"),
-            msg.payload.get("concise"),
-            msg.payload.get("active"),
+            tree=msg.payload.get("tree"),
+            users=msg.payload.get("users"),
+            cols=get_fields(msg.payload),
+            concise=msg.payload.get("concise"),
+            active=msg.payload.get("active"),
         )
 
         payload = {"view_bank": val}
@@ -445,15 +384,7 @@ class AccountingService:
 
     def list_banks(self, handle, watcher, msg, arg):
         val = b.list_banks(
-            self.conn,
-            msg.payload.get("inactive"),
-            (
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            msg.payload.get("json"),
-            msg.payload.get("format"),
+            self.conn, msg.payload.get("inactive"), get_fields(msg.payload)
         )
 
         payload = {"list_banks": val}
@@ -463,7 +394,7 @@ class AccountingService:
     def view_job_records(self, handle, watcher, msg, arg):
         val = j.view_jobs(
             self.conn,
-            msg.payload.get("format"),
+            msg.payload.get("include_resources", False),
             jobid=msg.payload.get("jobid"),
             user=msg.payload.get("user"),
             before_end_time=msg.payload.get("before_end_time"),
@@ -497,12 +428,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def view_queue(self, handle, watcher, msg, arg):
-        val = qu.view_queue(
-            self.conn,
-            msg.payload["queue"],
-            msg.payload.get("parsable"),
-            msg.payload.get("format"),
-        )
+        val = qu.view_queue(self.conn, msg.payload["queue"])
 
         payload = {"view_queue": val}
 
@@ -540,12 +466,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def view_project(self, handle, watcher, msg, arg):
-        val = p.view_project(
-            self.conn,
-            msg.payload["project"],
-            msg.payload.get("parsable"),
-            msg.payload.get("format"),
-        )
+        val = p.view_project(self.conn, msg.payload["project"])
 
         payload = {"view_project": val}
 
@@ -559,16 +480,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def list_projects(self, handle, watcher, msg, arg):
-        val = p.list_projects(
-            self.conn,
-            (
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            msg.payload.get("json"),
-            msg.payload.get("format"),
-        )
+        val = p.list_projects(self.conn, get_fields(msg.payload))
 
         payload = {"list_projects": val}
 
@@ -604,28 +516,14 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def list_queues(self, handle, watcher, msg, arg):
-        val = qu.list_queues(
-            self.conn,
-            (
-                msg.payload.get("fields").split(",")
-                if msg.payload.get("fields")
-                else None
-            ),
-            msg.payload.get("json"),
-            msg.payload.get("format"),
-        )
+        val = qu.list_queues(self.conn, get_fields(msg.payload))
 
         payload = {"list_queues": val}
 
         handle.respond(msg, payload)
 
     def view_factor(self, handle, watcher, msg, arg):
-        val = prio.view_factor(
-            conn=self.conn,
-            factor=msg.payload["factor"],
-            json_fmt=msg.payload.get("json"),
-            format_string=msg.payload.get("format"),
-        )
+        val = prio.view_factor(conn=self.conn, factor=msg.payload["factor"])
 
         payload = {"view_factor": val}
 
@@ -643,14 +541,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def list_factors(self, handle, watcher, msg, arg):
-        val = prio.list_factors(
-            conn=self.conn,
-            cols=(
-                msg.payload["fields"].split(",") if msg.payload.get("fields") else None
-            ),
-            json_fmt=msg.payload.get("json"),
-            format_string=msg.payload.get("format"),
-        )
+        val = prio.list_factors(conn=self.conn, cols=get_fields(msg.payload))
 
         payload = {"list_factors": val}
 
@@ -748,12 +639,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def view_config(self, handle, watcher, msg, arg):
-        val = d.view_config(
-            conn=self.conn,
-            key=msg.payload["key"],
-            json_fmt=msg.payload.get("json"),
-            format_string=msg.payload.get("format"),
-        )
+        val = d.view_config(conn=self.conn, key=msg.payload["key"])
 
         payload = {"view_config": val}
 
@@ -776,14 +662,7 @@ class AccountingService:
         handle.respond(msg, payload)
 
     def list_configs(self, handle, watcher, msg, arg):
-        val = d.list_configs(
-            conn=self.conn,
-            cols=(
-                msg.payload["fields"].split(",") if msg.payload.get("fields") else None
-            ),
-            json_fmt=msg.payload.get("json"),
-            format_string=msg.payload.get("format"),
-        )
+        val = d.list_configs(conn=self.conn, cols=get_fields(msg.payload))
 
         payload = {"list_configs": val}
 
@@ -796,9 +675,6 @@ class AccountingService:
             tree_no_users=msg.payload.get("tree_no_users"),
             to_root=msg.payload.get("to_root"),
             user=msg.payload.get("user"),
-            verbose=msg.payload.get("verbose"),
-            parsable=msg.payload.get("parsable"),
-            noheader=msg.payload.get("noheader"),
             exclude=msg.payload.get("exclude"),
         )
 
